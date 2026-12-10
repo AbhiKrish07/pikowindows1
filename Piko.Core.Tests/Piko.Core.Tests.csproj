@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Piko.Core/Piko.Core.csproj" />
+<ProjectReference Include="../Piko.Assistant/Piko.Assistant.csproj" /></ItemGroup>
+</Project>
