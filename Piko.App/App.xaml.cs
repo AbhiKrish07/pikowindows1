@@ -12,6 +12,9 @@ public partial class App : Application
     CaptureWindow? capture;
     NotesWindow? notes;
     WispWindow? wisp;
+    IslandWindow? island;
+    AmbientWindow? ambient;
+    NowPlaying media = null!;
     Store store = null!;
     Vault vault = null!;
     string data = "";
@@ -46,6 +49,7 @@ public partial class App : Application
             [
                 ("Capture\tCtrl+Alt+P", ShowCapture),
                 ("Open Pocket", () => ShowNotes(false)),
+                ("Ambient Mode", ShowAmbient),
                 ("Ask Wisp…\tCtrl+Alt+Space", ShowWisp),
                 ("New note\tCtrl+Alt+O", () => ShowNotes(true)),
                 ("Quit Piko", Quit),
@@ -57,7 +61,14 @@ public partial class App : Application
             if (taken.Count > 0) shell.Notify("Shortcut in use", $"Another app has {string.Join(" and ", taken)}. Use the Piko icon instead.");
             if (store.LastError is { } error) shell.Notify("Piko", error);
 
-            timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            var queue = DispatcherQueue.GetForCurrentThread();
+            media = new NowPlaying(new LyricsLoader(new HttpClient(), data));
+            if (Environment.GetCommandLineArgs().Contains("--shots") && !string.IsNullOrEmpty(test)) { Shots(); return; }
+            island = new IslandWindow(media, () => store.Items.Count);
+            island.Activate();
+            if (!smoke) media.Start(queue);
+
+            timer = queue.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(5);
             timer.Tick += (_, _) => { Sync(); Remind(); };
             timer.Start();
@@ -78,6 +89,8 @@ public partial class App : Application
         capture!.Save("remember that the smoke test ran");
         ShowNotes(true);
         ShowWisp();
+        ShowAmbient();
+        island!.SetMode(IslandMode.Peek);
         var ok = store.Items.Any(i => i.Kind == Kind.Memory) && File.Exists(Path.Combine(data, "pocket.json"));
         File.WriteAllText(Path.Combine(data, "smoke.txt"), ok ? "ok" : "the captured memory was not saved");
         shell!.Dispose();
@@ -92,6 +105,46 @@ public partial class App : Application
             capture.Closed += (_, _) => capture = null;
         }
         capture.Show();
+    }
+
+    void ShowAmbient()
+    {
+        if (ambient is null)
+        {
+            ambient = new AmbientWindow(media);
+            ambient.Closed += (_, _) => ambient = null;
+        }
+        ambient.Show();
+    }
+
+    /// For the build machine: holds each screen still and names it in state.txt, so it can be photographed.
+    async void Shots()
+    {
+        async Task Hold(string name)
+        {
+            await Task.Delay(2500);
+            File.WriteAllText(Path.Combine(data, "state.txt"), name);
+            await Task.Delay(4000);
+        }
+        try
+        {
+            island = new IslandWindow(media, () => store.Items.Count) { Forced = true };
+            island.Activate();
+            await Hold("island-empty");
+            media.Demo();
+            await Hold("island-closed");
+            island.SetMode(IslandMode.Peek);
+            await Hold("island-peek");
+            island.SetMode(IslandMode.Closed);
+            ShowAmbient();
+            await Hold("ambient-classic");
+            Environment.Exit(0);
+        }
+        catch (Exception e)
+        {
+            File.WriteAllText(Path.Combine(data, "smoke.txt"), e.ToString());
+            Environment.Exit(1);
+        }
     }
 
     void ShowWisp()
@@ -159,6 +212,8 @@ public partial class App : Application
         timer?.Stop();
         notes?.Close();
         capture?.Close();
+        ambient?.Close();
+        island?.Close();
         wisp?.Close();
         Sync();
         shell?.Dispose();

@@ -502,6 +502,32 @@ Test("agent stops after too many steps", () =>
     Equal(14, server.Requests.Count);
 });
 
+Test("island and ambient maths", () =>
+{
+    Equal((250.0, 35.0, 12.0), IslandShape.Size(IslandMode.Closed));
+    Equal((580.0, 160.0, 20.0), IslandShape.Size(IslandMode.Peek));
+    Same([0.25, 1, 0.45, 0.33], new[] { 0, 1, 2, 3 }.Select(i => Math.Round(Song.Opacity(i, 1), 2)));
+    Equal("3:05", Song.Clock(185.9));
+    var song = new Song([new(1, "a"), new(2, ""), new(3, "b")]);
+    Equal(2, song.Lines.Count);
+    Equal<int?>(1, song.Line(3.5));
+});
+
+Test("lyrics lookup", () =>
+{
+    var dir = Temp();
+    var server = new FakeModel([(HttpStatusCode.NotFound, "{}"), (HttpStatusCode.OK, """[{"duration":300,"syncedLyrics":"[00:01.00]wrong"},{"duration":201,"syncedLyrics":"[00:01.00]right"}]""")], get: true);
+    var loader = new LyricsLoader(new HttpClient(server), dir);
+    var found = loader.Load("A & B", "Song - Remastered", 200).Result;
+    Equal("right", found.Song.Lines[0].Text);
+    True(server.Url.Contains("artist_name=A%20%26%20B&track_name=Song"), server.Url);
+    // Saved, so the second time nothing is asked.
+    Equal(LyricsState.Synced, loader.Load("A & B", "Song - Remastered", 200).Result.State);
+    Equal(2, server.Count);
+    Equal(LyricsState.Missing, loader.Load("x", "A podcast", 4000).Result.State);
+    Equal(2, server.Count);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {
@@ -522,16 +548,17 @@ sealed class FakePerson : IConfirm
     public Task<bool> Ask(string title, string detail) { Asked.Add(title); return Task.FromResult(Answer); }
 }
 
-sealed class FakeModel((HttpStatusCode, string)[] replies) : HttpMessageHandler
+sealed class FakeModel((HttpStatusCode, string)[] replies, bool get = false) : HttpMessageHandler
 {
     public List<string> Requests = [];
     public string Authorization = "", Url = "";
+    public int Count;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
     {
-        Url = request.RequestUri!.ToString();
+        Url = request.RequestUri!.AbsoluteUri;
         Authorization = request.Headers.Authorization?.ToString() ?? "";
-        Requests.Add(await request.Content!.ReadAsStringAsync(stop));
-        var (status, body) = replies[Math.Min(Requests.Count - 1, replies.Length - 1)];
+        if (!get) Requests.Add(await request.Content!.ReadAsStringAsync(stop));
+        var (status, body) = replies[Math.Min(Count++, replies.Length - 1)];
         return new HttpResponseMessage(status) { Content = new StringContent(body) };
     }
 }

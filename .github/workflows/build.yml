@@ -4,7 +4,7 @@ on:
     branches: [winui]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write   # only to publish the screenshots to the "shots" branch
 jobs:
   build:
     runs-on: windows-latest
@@ -25,6 +25,44 @@ jobs:
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "the app did not finish" }
           if (Test-Path "$env:PIKO_DATA_DIR\smoke.txt") { Get-Content "$env:PIKO_DATA_DIR\smoke.txt" }
           if ($p.ExitCode -ne 0) { throw "smoke test failed with $($p.ExitCode)" }
+      - name: Photograph the screens (made-up data only)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $data = "$env:RUNNER_TEMP\piko-shots"
+          $shots = "$env:RUNNER_TEMP\shots"
+          New-Item -ItemType Directory -Force $data, $shots | Out-Null
+          $env:PIKO_DATA_DIR = $data
+          $p = Start-Process out\Piko.exe -ArgumentList "--shots" -PassThru
+          $seen = ""
+          $until = (Get-Date).AddSeconds(90)
+          while (-not $p.HasExited -and (Get-Date) -lt $until) {
+            $state = Get-Content "$data\state.txt" -ErrorAction SilentlyContinue
+            if ($state -and $state -ne $seen) {
+              Start-Sleep -Milliseconds 500
+              $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+              $g = [System.Drawing.Graphics]::FromImage($image)
+              $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+              $image.Save("$shots\$state.png")
+              $g.Dispose(); $image.Dispose()
+              $seen = $state
+            }
+            Start-Sleep -Milliseconds 200
+          }
+          if (-not $p.HasExited) { $p.Kill() }
+          Get-Content "$data\smoke.txt" -ErrorAction SilentlyContinue
+          Get-ChildItem $shots
+      - name: Publish the screenshots
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          Set-Location "$env:RUNNER_TEMP\shots"
+          git init -q -b shots
+          git add -A
+          git -c user.name=Piko -c user.email=piko@users.noreply.github.com commit -q -m "Screens from ${{ github.sha }}" --allow-empty
+          git push -q -f "https://x-access-token:$env:TOKEN@github.com/${{ github.repository }}.git" shots
       - uses: actions/upload-artifact@v4
         with:
           name: Piko-windows-x64
