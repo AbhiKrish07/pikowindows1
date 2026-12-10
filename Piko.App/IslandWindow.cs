@@ -26,8 +26,9 @@ sealed class IslandWindow : Window
     readonly nint handle;
     readonly NowPlaying media;
     readonly Func<int> pocketCount;
+    readonly Func<string?> reminder;
     readonly Grid closed = new() { Padding = new Thickness(14, 0, 14, 0), Height = IslandShape.TopHeight, VerticalAlignment = VerticalAlignment.Top };
-    readonly Grid peek = new() { Padding = new Thickness(22, 14, 22, 18), ColumnSpacing = 16, Visibility = Visibility.Collapsed };
+    readonly Grid peek = new() { Margin = new Thickness(0, IslandShape.TopHeight, 0, 0), Padding = new Thickness(22, 10, 22, 14), ColumnSpacing = 16, Visibility = Visibility.Collapsed };
     readonly Border smallCover = Parts.Cover(), largeCover = Parts.Cover();
     readonly Equalizer equalizer = new() { HorizontalAlignment = HorizontalAlignment.Right };
     readonly TextBlock count = Parts.Label(12, true), title = Parts.Label(16, true), line = Parts.Label(13, opacity: 0.55), pocket = Parts.Label(11, opacity: 0.55);
@@ -36,8 +37,9 @@ sealed class IslandWindow : Window
     IslandMode mode = IslandMode.Closed;
     DateTime since = DateTime.MinValue;
 
-    public IslandWindow(NowPlaying media, Func<int> pocketCount)
+    public IslandWindow(NowPlaying media, Func<int> pocketCount, Func<string?> reminder)
     {
+        this.reminder = reminder;
         this.media = media;
         this.pocketCount = pocketCount;
         scrubber = new Scrubber(media);
@@ -51,10 +53,12 @@ sealed class IslandWindow : Window
         closed.Children.Add(count);
 
         toggle = Parts.Round(Parts.Play, "Play or pause", 17 * 1.3, media.Toggle);
-        var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(-10, 0, 0, 0) };
         transport.Children.Add(Parts.Round(Parts.Previous, "Previous track", 17, media.Previous));
         transport.Children.Add(toggle);
         transport.Children.Add(Parts.Round(Parts.Next, "Next track", 17, media.Next));
+        // Plain symbols here; the circles belong to the ambient screen.
+        foreach (Button b in transport.Children) b.Background = Parts.White(0);
         pocket.HorizontalAlignment = HorizontalAlignment.Right;
         pocket.VerticalAlignment = VerticalAlignment.Center;
         var bottom = new Grid();
@@ -112,7 +116,6 @@ sealed class IslandWindow : Window
         var radius = (int)(IslandShape.Size(mode).Radius * Scale);
         // The region starts above the window, so only the bottom corners are round. Windows owns it afterwards.
         SetWindowRgn(handle, CreateRoundRectRgn(0, -radius * 2, width + 1, height + 1, radius * 2, radius * 2), true);
-        closed.Visibility = mode == IslandMode.Closed ? Visibility.Visible : Visibility.Collapsed;
         peek.Visibility = mode == IslandMode.Peek ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -158,7 +161,8 @@ sealed class IslandWindow : Window
         count.Visibility = media.Any ? Visibility.Collapsed : Visibility.Visible;
         count.Text = pocketCount().ToString();
         title.Text = media.Any ? media.Title : "Nothing playing";
-        pocket.Text = $"{pocketCount()} in pocket";
+        pocket.Text = reminder() ?? $"{pocketCount()} in pocket";
+        pocket.MaxWidth = 190;
         ((FontIcon)toggle.Content).Glyph = media.Playing ? Parts.Pause : Parts.Play;
         Tick();
     }

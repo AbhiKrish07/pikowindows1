@@ -71,7 +71,8 @@ static class Parts
         return button;
     }
 
-    public const string Previous = "", Next = "", Play = "", Pause = "", Close = "";
+    // The filled media glyphs, like the Mac's.
+    public const string Previous = "\uF8AC", Next = "\uF8AD", Play = "\uF5B0", Pause = "\uF8AE", Close = "\uE711";
 }
 
 /// Four bars, 3 by 14 with a gap of 2, each at its own pace.

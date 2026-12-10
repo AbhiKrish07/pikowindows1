@@ -64,7 +64,7 @@ public partial class App : Application
             var queue = DispatcherQueue.GetForCurrentThread();
             media = new NowPlaying(new LyricsLoader(new HttpClient(), data));
             if (Environment.GetCommandLineArgs().Contains("--shots") && !string.IsNullOrEmpty(test)) { Shots(); return; }
-            island = new IslandWindow(media, () => store.Items.Count);
+            island = new IslandWindow(media, () => store.Items.Count, NextReminder);
             island.Activate();
             if (!smoke) media.Start(queue);
 
@@ -107,6 +107,9 @@ public partial class App : Application
         capture.Show();
     }
 
+    string? NextReminder() => store.Items.Where(i => i.Kind == Kind.Reminder && !i.Done && i.Due is not null)
+        .OrderBy(i => i.Due).Select(i => $"\u23F0 {i.Text} · {i.Due!.Value.LocalDateTime:t}").FirstOrDefault();
+
     void ShowAmbient()
     {
         if (ambient is null)
@@ -128,9 +131,10 @@ public partial class App : Application
         }
         try
         {
-            island = new IslandWindow(media, () => store.Items.Count) { Forced = true };
+            island = new IslandWindow(media, () => store.Items.Count, NextReminder) { Forced = true };
             island.Activate();
             await Hold("island-empty");
+            store.Add(new Item(Kind.Reminder, "Badminton practice", DateTimeOffset.Now.AddHours(2)));
             media.Demo();
             await Hold("island-closed");
             island.SetMode(IslandMode.Peek);
