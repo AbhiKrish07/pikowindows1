@@ -528,6 +528,20 @@ Test("lyrics lookup", () =>
     Equal(2, server.Count);
 });
 
+Test("lyric style maths", () =>
+{
+    var song = new Song([new(1, "one two"), new(4, ""), new(9, "three")]);
+    Equal(2, song.Groups.Count);
+    Equal(2, song.Groups[0].Count);
+    Equal(6.0, song.Length(0));
+    True(song.Pulse(song.Words[0].Time).Kick == 1 && song.Pulse(0).Kick == 0);
+    Equal("Pop-ups", Motion.Title(LyricStyle.Cards));
+    True(Motion.Ease(2) == 1 && Math.Abs(Motion.Spring(1) - 1) < 1e-9 && Motion.Settle(3, 0.5, 0.8) > 0.999);
+    var meter = new BeatMeter();
+    for (var i = 0; i < 50; i++) meter.Hear(0.1);
+    True(meter.Hear(0.8).Kick > 0.9, "a jump in loudness is a kick");
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

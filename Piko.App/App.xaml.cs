@@ -15,6 +15,7 @@ public partial class App : Application
     IslandWindow? island;
     AmbientWindow? ambient;
     NowPlaying media = null!;
+    AmbientSettings ambientSettings = null!;
     Store store = null!;
     Vault vault = null!;
     string data = "";
@@ -62,6 +63,7 @@ public partial class App : Application
             if (store.LastError is { } error) shell.Notify("Piko", error);
 
             var queue = DispatcherQueue.GetForCurrentThread();
+            ambientSettings = AmbientSettings.Load(data);
             media = new NowPlaying(new LyricsLoader(new HttpClient(), data));
             if (Environment.GetCommandLineArgs().Contains("--shots") && !string.IsNullOrEmpty(test)) { Shots(); return; }
             island = new IslandWindow(media, () => store.Items.Count, NextReminder);
@@ -114,7 +116,7 @@ public partial class App : Application
     {
         if (ambient is null)
         {
-            ambient = new AmbientWindow(media);
+            ambient = new AmbientWindow(media, ambientSettings);
             ambient.Closed += (_, _) => ambient = null;
         }
         ambient.Show();
@@ -135,13 +137,17 @@ public partial class App : Application
             island.Activate();
             await Hold("island-empty");
             store.Add(new Item(Kind.Reminder, "Badminton practice", DateTimeOffset.Now.AddHours(2)));
-            media.Demo();
+            await media.Demo();
             await Hold("island-closed");
             island.SetMode(IslandMode.Peek);
             await Hold("island-peek");
             island.SetMode(IslandMode.Closed);
             ShowAmbient();
-            await Hold("ambient-classic");
+            foreach (var style in Enum.GetValues<LyricStyle>())
+            {
+                ambient!.Choose(style, save: false);
+                await Hold($"ambient-{style.ToString().ToLowerInvariant()}");
+            }
             Environment.Exit(0);
         }
         catch (Exception e)

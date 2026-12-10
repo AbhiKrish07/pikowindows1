@@ -35,7 +35,7 @@ jobs:
           $env:PIKO_DATA_DIR = $data
           $p = Start-Process out\Piko.exe -ArgumentList "--shots" -PassThru
           $seen = ""
-          $until = (Get-Date).AddSeconds(90)
+          $until = (Get-Date).AddSeconds(240)
           while (-not $p.HasExited -and (Get-Date) -lt $until) {
             $state = Get-Content "$data\state.txt" -ErrorAction SilentlyContinue
             if ($state -and $state -ne $seen) {
