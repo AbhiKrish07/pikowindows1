@@ -27,8 +27,8 @@ public sealed class Song
     /// Minutes and seconds, as the scrubber shows them.
     public static string Clock(double seconds)
     {
-        var s = (int)Math.Max(0, seconds);
-        return $"{s / 60}:{s % 60:00}";
+        var s = (int)Math.Round(Math.Max(0, seconds), MidpointRounding.AwayFromZero);
+        return $"{s / 60:00}:{s % 60:00}";
     }
 }
 

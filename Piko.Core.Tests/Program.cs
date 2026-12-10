@@ -507,7 +507,7 @@ Test("island and ambient maths", () =>
     Equal((250.0, 35.0, 12.0), IslandShape.Size(IslandMode.Closed));
     Equal((580.0, 160.0, 20.0), IslandShape.Size(IslandMode.Peek));
     Same([0.25, 1, 0.45, 0.33], new[] { 0, 1, 2, 3 }.Select(i => Math.Round(Song.Opacity(i, 1), 2)));
-    Equal("3:05", Song.Clock(185.9));
+    Equal("03:06", Song.Clock(185.9));
     var song = new Song([new(1, "a"), new(2, ""), new(3, "b")]);
     Equal(2, song.Lines.Count);
     Equal<int?>(1, song.Line(3.5));

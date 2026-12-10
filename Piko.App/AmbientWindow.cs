@@ -109,7 +109,7 @@ sealed class AmbientWindow : Window
         Parts.Fill(cover, media, side);
         left.Width = side;
         Canvas.SetLeft(left, x);
-        Canvas.SetTop(left, (height - side - 90) / 2);
+        Canvas.SetTop(left, (height - side - 80) / 2);
         done.Width = media.Duration > 0 ? side * Math.Min(1, media.Elapsed / media.Duration) : 0;
         title.Text = media.Any ? media.Title : DateTime.Now.ToString("t");
         artist.Text = media.Any ? media.Artist : DateTime.Now.ToString("dddd d MMMM");
@@ -160,17 +160,15 @@ sealed class AmbientWindow : Window
             var spring = compositor.CreateSpringVector3Animation();
             spring.DampingRatio = 0.86f;
             spring.Period = TimeSpan.FromSeconds(0.6);
-            spring.Target = "Translation";
             spring.FinalValue = new Vector3(0, (float)y, 0);
             // A new verse comes in from the bottom of the column.
             if (fresh) visual.Properties.InsertVector3("Translation", new Vector3(0, (float)(height * 0.62), 0));
-            block.StartAnimation(spring);
+            visual.StartAnimation("Translation", spring);
             var fade = compositor.CreateScalarKeyFrameAnimation();
             fade.InsertKeyFrame(1, (float)Song.Opacity(i, now));
             fade.Duration = TimeSpan.FromSeconds(0.45);
-            fade.Target = "Opacity";
             if (fresh) visual.Opacity = 0;
-            block.StartAnimation(fade);
+            visual.StartAnimation("Opacity", fade);
             y += block.DesiredSize.Height + 26;
         }
     }
