@@ -1,6 +1,6 @@
 # Piko for Windows (C# + WinUI 3)
 
-Plan and status: `../windows-port-docs/`. `Piko.Core` (shared logic) is tested on macOS. `Piko.Assistant` (agent loop, ask-first rules, notes, reminder, link and file tools) is tested on macOS against a fake model, never a real one. `Piko.App` (tray, Wisp window on Ctrl+Alt+Space, Ctrl+Alt+P capture, Ctrl+Alt+O new note, notes window, vault sync, reminders) is written but has **never been compiled or run**; `.github/workflows/build.yml` does that on Windows.
+Plan and status: `../windows-port-docs/`. `Piko.Core` (shared logic) is tested on macOS. `Piko.Assistant` (agent loop, ask-first rules, notes, reminder, link and file tools) is tested on macOS against a fake model, never a real one. `Piko.App` (tray, hotkeys, capture, notes, Wisp, top island, ambient mode with ten lyric styles and edge light) is compiled, launch-tested and photographed on Windows by `.github/workflows/build.yml` (screens go to the `shots` branch). It has **not been used on a real PC**: live music, hover, sound reaction and clicking are untried.
 
 Tests (no NuGet packages needed):
 

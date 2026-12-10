@@ -120,8 +120,12 @@ sealed class AmbientWindow : Window
         picker.Child = styles;
         var bottom = new Grid { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(52) };
         // Ten names and the player card do not fit side by side on a narrow screen: the card goes above.
-        classicControls.Margin = new Thickness(12, 0, 0, 52);
-        miniCard.Margin = new Thickness(0, 0, 0, 52);
+        root.SizeChanged += (_, e) =>
+        {
+            var lift = e.NewSize.Width < 1500 ? 52 : 0;
+            classicControls.Margin = new Thickness(12, 0, 0, lift);
+            miniCard.Margin = new Thickness(0, 0, 0, lift);
+        };
         bottom.Children.Add(classicControls);
         bottom.Children.Add(miniCard);
         bottom.Children.Add(picker);

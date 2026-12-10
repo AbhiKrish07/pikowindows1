@@ -156,7 +156,7 @@ sealed class EdgeLight : IDisposable
         }
 
         var device = CanvasDevice.GetSharedDevice();
-        using var round = new CanvasStrokeStyle { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round };
+        using var flat = new CanvasStrokeStyle { StartCap = CanvasCapStyle.Flat, EndCap = CanvasCapStyle.Flat };
         var screen = GetDC(0);
         foreach (var strip in strips)
         {
@@ -164,7 +164,7 @@ sealed class EdgeLight : IDisposable
             using (var g = line.CreateDrawingSession())
             {
                 g.Transform = Matrix3x2.CreateTranslation(-strip.At.X / scale, -strip.At.Y / scale);
-                foreach (var (from, to) in path) g.DrawLine(from, to, Wheel(colours, from), (float)width, round);
+                foreach (var (from, to) in path) g.DrawLine(from, to, Wheel(colours, from), (float)width, flat);
             }
             using (var s = strip.Target.CreateDrawingSession())
             {

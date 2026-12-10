@@ -58,13 +58,17 @@ sealed class IslandWindow : Window
         transport.Children.Add(toggle);
         transport.Children.Add(Parts.Round(Parts.Next, "Next track", 17, media.Next));
         // Plain symbols here; the circles belong to the ambient screen.
-        foreach (Button b in transport.Children) b.Background = Parts.White(0);
+        foreach (Button b in transport.Children)
+        {
+            b.Background = Parts.White(0);
+            b.Height = b.MinHeight = 28;
+        }
         pocket.HorizontalAlignment = HorizontalAlignment.Right;
         pocket.VerticalAlignment = VerticalAlignment.Center;
         var bottom = new Grid();
         bottom.Children.Add(transport);
         bottom.Children.Add(pocket);
-        var words = new StackPanel { Spacing = 5 };
+        var words = new StackPanel { Spacing = 3 };
         words.Children.Add(title);
         words.Children.Add(line);
         words.Children.Add(scrubber);
