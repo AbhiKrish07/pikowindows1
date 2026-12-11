@@ -22,7 +22,6 @@ The visual side is not a pixel comparison: the Mac preview images are older than
 
 ## Looks different
 - Fonts (Segoe Print instead of Noteworthy) and icons (Segoe instead of SF Symbols)
-- No frosted glass
 - The pet's animations are simpler (it squashes, wobbles, bounces, sleeps and celebrates)
 
 ## Different on purpose
