@@ -275,6 +275,8 @@ sealed partial class IslandWindow
                 list.Children.Add(Words(DateTime.Today.ToString("MMMM"), 12, false, 0.6));
                 return list;
             }
+            case "own":
+                return OwnWidget();
             case "weather":
             {
                 var list = Titled("Weather");

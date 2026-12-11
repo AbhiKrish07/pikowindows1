@@ -60,6 +60,7 @@ sealed partial class IslandWindow
     {
         var block = Parts.Label(size, bold, opacity);
         block.Text = text;
+        block.FontFamily = face;
         return block;
     }
 
@@ -220,8 +221,9 @@ sealed partial class IslandWindow
         var agenda = store.Items.Where(i => i.Kind == Kind.Reminder && !i.Done)
             .Select(i => (Title: i.Text, Time: i.Due ?? DateTimeOffset.Now, Colour: 0xF2A33Cu, Id: (Guid?)i.Id))
             .Concat(Piko.Core.Tasks.Open(store.Items).Where(t => t.At is not null).Select(t => (Title: t.Text, Time: t.At!.Value, Colour: 0x5CC8FFu, Id: (Guid?)null)))
+            .Concat(Events().Select(e => (Title: e.Title, Time: e.Start, Colour: 0xB48CF2u, Id: (Guid?)null)))
             .OrderBy(e => e.Time).Take(2).ToList();
-        if (agenda.Count == 0) list.Children.Add(Words("No reminders yet.", 11, false, 0.55));
+        if (agenda.Count == 0) list.Children.Add(Words("Nothing coming up.", 11, false, 0.55));
         foreach (var entry in agenda)
         {
             var row = new Grid { ColumnSpacing = 7 };

@@ -122,7 +122,7 @@ sealed partial class IslandWindow : Window
 
         var timer = DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(60);
-        timer.Tick += (_, _) => Watch();
+        timer.Tick += (_, _) => { Watch(); Glass(); };
         timer.Start();
         Closed += (_, _) => { timer.Stop(); media.Changed -= Fill; };
     }
@@ -136,8 +136,12 @@ sealed partial class IslandWindow : Window
     {
         get
         {
-            if (Noticing) return (460, IslandShape.TopHeight + 7, 12);
-            if (mode != IslandMode.Open) return IslandShape.Size(mode);
+            if (Noticing) return (460 * noticeWidth, IslandShape.TopHeight + 7, 12);
+            if (mode != IslandMode.Open)
+            {
+                var (usual, tall, round) = IslandShape.Size(mode);
+                return (usual * (mode == IslandMode.Closed ? restWidth : hoverWidth), tall, round);
+            }
             if (tab == IslandTab.Agents) return (640, 38 + 520, 28);
             if (tab == IslandTab.Web) return (900, 38 + 540, 28);
             var (width, height, radius) = IslandShape.Size(mode);

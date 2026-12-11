@@ -348,6 +348,11 @@ public partial class App : Application
             island.Pill = settings.Pill;
             island.VolumeNotices = settings.VolumeNotices;
             island.QuickChanged = settings.Save;
+            island.Skin = settings.IslandSkin;
+            island.Feed = () => settings.CalendarFeed;
+            island.Own = () => (settings.OwnTitle, settings.OwnText, settings.OwnLink, settings.OwnDate);
+            IslandWindow.UseFont(settings.IslandFont);
+            island.Widths(settings.RestWidth, settings.HoverWidth, settings.NoticeWidth);
         }
         WatchDownloads();
         if (island is not null) island.Follow = settings.FollowScreen;

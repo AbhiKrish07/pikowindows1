@@ -11,7 +11,7 @@ public static class Widgets
         ("music", "Music"), ("tasks", "Tasks"), ("clock", "Clock"), ("today", "Today"), ("note", "Quick note"), ("focus", "Focus timer"),
         ("files", "Files"), ("recent", "Recent saves"), ("history", "Copy history"), ("apps", "Quick access"), ("system", "This PC"),
         ("weather", "Weather"), ("month", "Month"), ("analog", "Analog clock"),
-        ("sound", "Sound"), ("bluetooth", "Bluetooth"), ("cat", "Napping cat"), ("tree", "Cat tree"), ("heart", "Pixel heart"), ("quote", "Daily line"), ("tasks-manager", "Busiest apps"), ("date", "Date"),
+        ("sound", "Sound"), ("bluetooth", "Bluetooth"), ("cat", "Napping cat"), ("tree", "Cat tree"), ("heart", "Pixel heart"), ("quote", "Daily line"), ("tasks-manager", "Busiest apps"), ("date", "Date"), ("own", "My widget"),
     ];
 
     /// The Mac's standard row.

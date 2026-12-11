@@ -28,6 +28,16 @@ sealed class AppSettings
     public bool Speaks { get; set; } = true;
     public bool DownloadNotices { get; set; } = true;
     public bool VolumeNotices { get; set; }
+    public int IslandFont { get; set; }
+    public int IslandSkin { get; set; }
+    public double RestWidth { get; set; } = 1;
+    public double HoverWidth { get; set; } = 1;
+    public double NoticeWidth { get; set; } = 1;
+    public string CalendarFeed { get; set; } = "";
+    public string OwnTitle { get; set; } = "";
+    public string OwnText { get; set; } = "";
+    public string OwnLink { get; set; } = "";
+    public string OwnDate { get; set; } = "";
     public Dictionary<string, List<string>> Phrases { get; set; } = [];
     public List<string> Widgets { get; set; } = [.. Piko.Core.Widgets.Standard];
     /// Addresses or programs for the Quick access widget.
@@ -141,6 +151,38 @@ sealed class SettingsWindow : Window
         panel.Children.Add(colour);
         Slide("Thickness", ambient.LightWidth, 2, 16, v => { ambient.LightWidth = v; ambient.Save(); });
         Slide("Movement", ambient.LightSpeed, 0, 3, v => { ambient.LightSpeed = v; ambient.Save(); });
+
+        Head("Island look");
+        void Choose(string header, string[] names, int chosen, Action<int> set)
+        {
+            var box = new ComboBox { Header = header, MinWidth = 200 };
+            foreach (var name in names) box.Items.Add(name);
+            box.SelectedIndex = Math.Clamp(chosen, 0, names.Length - 1);
+            box.SelectionChanged += (_, _) => { set(box.SelectedIndex); app.Save(); applied(); };
+            panel.Children.Add(box);
+        }
+        void Width(string header, double value, Action<double> set)
+        {
+            var slider = new Slider { Header = header, Minimum = 80, Maximum = 160, StepFrequency = 5, Value = value * 100 };
+            slider.ValueChanged += (_, e) => { set(e.NewValue / 100); app.Save(); applied(); };
+            panel.Children.Add(slider);
+        }
+        Choose("Glass", ["Smoked glass", "Album art glass", "Wallpaper glass"], app.IslandSkin, v => app.IslandSkin = v);
+        Choose("Font", ["Rounded", "Standard", "Serif", "Mono"], app.IslandFont, v => app.IslandFont = v);
+        Width("Width when resting (%)", app.RestWidth, v => app.RestWidth = v);
+        Width("Width under the pointer (%)", app.HoverWidth, v => app.HoverWidth = v);
+        Width("Width of messages (%)", app.NoticeWidth, v => app.NoticeWidth = v);
+        void Field(string header, string value, Action<string> set)
+        {
+            var box = new TextBox { Header = header, Text = value };
+            box.LostFocus += (_, _) => { set(box.Text.Trim()); app.Save(); applied(); };
+            panel.Children.Add(box);
+        }
+        Field("Calendar feed address (your calendar's secret .ics link)", app.CalendarFeed, v => app.CalendarFeed = v);
+        Field("My widget: title", app.OwnTitle, v => app.OwnTitle = v);
+        Field("My widget: text", app.OwnText, v => app.OwnText = v);
+        Field("My widget: link or program to open", app.OwnLink, v => app.OwnLink = v);
+        Field("My widget: count down to (yyyy-mm-dd)", app.OwnDate, v => app.OwnDate = v);
 
         Head("Island widgets");
         foreach (var (id, title) in Piko.Core.Widgets.All)

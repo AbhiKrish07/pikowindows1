@@ -866,6 +866,17 @@ Test("slash and link menus", () =>
     Equal(board, Block.Join(Block.Parse(board)));
 });
 
+Test("calendar feed", () =>
+{
+    var now = new DateTimeOffset(2026, 3, 2, 8, 0, 0, TimeSpan.Zero);
+    var ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Stand\r\n  up\r\nDTSTART:20260105T090000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE\r\nEXDATE:20260304T090000Z\r\nBEGIN:VALARM\r\nSUMMARY:no\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Dentist\\, 2pm\r\nDTSTART:20260303T140000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Old\r\nDTSTART:20200101T000000Z\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    var events = Piko.Core.Calendar.Upcoming(ics, now, 8);
+    Equal(3, events.Count);
+    Equal("Stand up", events[0].Title);
+    Equal("Dentist, 2pm", events[1].Title);
+    Equal(9, events[2].Start.Day);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {
