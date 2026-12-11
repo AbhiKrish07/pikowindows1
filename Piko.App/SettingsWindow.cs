@@ -12,6 +12,7 @@ sealed class AppSettings
     public bool ShowIsland { get; set; } = true;
     /// A floating capsule instead of a notch.
     public bool Pill { get; set; }
+    public bool FollowScreen { get; set; }
     public bool ClipHistory { get; set; } = true;
     /// Idle minutes before ambient mode starts by itself; 0 is never.
     /// Where coding agents may work. Empty until the person chooses.
@@ -95,6 +96,7 @@ sealed class SettingsWindow : Window
         Head("On screen");
         Switch("Wisp on the desktop", app.ShowPet, v => { app.ShowPet = v; app.Save(); applied(); });
         Switch("Island at the top", app.ShowIsland, v => { app.ShowIsland = v; app.Save(); applied(); });
+        Switch("Island follows the screen you're on", app.FollowScreen, v => { app.FollowScreen = v; app.Save(); applied(); });
         Switch("Floating pill shape", app.Pill, v => { app.Pill = v; app.Save(); applied(); });
         Switch("Keep what I copy (passwords from password managers are skipped)", app.ClipHistory, v => { app.ClipHistory = v; app.Save(); });
         // A test run never touches the real startup list.

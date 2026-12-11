@@ -169,7 +169,9 @@ public partial class App : Application
             ambientSettings = AmbientSettings.Load(data);
             routines = new Routines(data);
             browser = new Browser(data);
+            var firstRun = !File.Exists(Path.Combine(data, "windows-settings.json"));
             settings = AppSettings.Load(data);
+            if (firstRun && string.IsNullOrEmpty(test)) settings.Save();
             Doodle.Theme = Math.Clamp(settings.Theme, 0, 2);
             clips = new ClipHistory(string.IsNullOrEmpty(test)
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "Clips")
@@ -188,6 +190,7 @@ public partial class App : Application
                 island.Notice(job.Failed ? "Agent stopped" : "Agent finished");
             };
             Apply();
+            if (firstRun && string.IsNullOrEmpty(test)) new WelcomeWindow(ShowSettings).Show();
             if (!smoke)
             {
                 media.Start(queue);
@@ -332,6 +335,7 @@ public partial class App : Application
     void Apply()
     {
         if (island is not null) island.Pill = settings.Pill;
+        if (island is not null) island.Follow = settings.FollowScreen;
         if (settings.ShowIsland) island?.AppWindow.Show(false);
         else island?.AppWindow.Hide();
         if (settings.ShowPet && pet is null)
@@ -387,6 +391,11 @@ public partial class App : Application
         if (ambient is null)
         {
             ambient = new AmbientWindow(media, ambientSettings);
+            ambient.Translator = lines =>
+            {
+                MakeWisp();
+                return wisp!.TranslateLines(lines);
+            };
             ambient.Closed += (_, _) => ambient = null;
         }
         ambient.Show();
@@ -453,6 +462,10 @@ public partial class App : Application
             beside.Say("Your next thing is badminton practice at 3:04 PM.");
             await Hold("wisp-beside");
             beside.Hide();
+            var welcome = new WelcomeWindow(() => { });
+            welcome.Show();
+            await Hold("welcome");
+            welcome.Close();
             ShowSticky();
             await Hold("sticky");
             sticky!.Close();

@@ -133,6 +133,10 @@ sealed class WispWindow : Window, IConfirm
         return made;
     }
 
+    public Task<List<string>?> TranslateLines(IReadOnlyList<string> lines) => !Ready ? Task.FromResult<List<string>?>(null)
+        : Piko.Assistant.Translate.Lines(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel, lines,
+            System.Globalization.CultureInfo.CurrentUICulture.EnglishName, CancellationToken.None);
+
     public Task<ToolResult> Orchestrate(string goal, string folder, Action<string> progress, CancellationToken stop)
     {
         var records = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Piko Context", "Runs");

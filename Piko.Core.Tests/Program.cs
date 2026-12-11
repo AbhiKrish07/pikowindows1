@@ -805,6 +805,13 @@ Test("google sign-in only accepts its own state; mail and calendar ask first", (
     True(AskFirst.Question("gmail", new JsonObject { ["action"] = "search" }) is null);
 });
 
+Test("a translation needs one line for each line", () =>
+{
+    Equal("b", Translate.Parse("Here: [\"a\",\"b\"]", 2)![1]);
+    True(Translate.Parse("[\"a\"]", 2) is null);
+    True(Translate.Parse("no list", 1) is null);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

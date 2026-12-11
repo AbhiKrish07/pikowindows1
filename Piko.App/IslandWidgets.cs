@@ -140,6 +140,7 @@ sealed partial class IslandWindow
         {
             if (app is not null) { callSince = DateTime.UtcNow; Notice($"{app} is using the microphone"); }
             call = app;
+            if (call is null && CallRecorder.Recording) _ = CallRecorder.Stop();
             if (call is null && tab == IslandTab.Call) tab = IslandTab.Home;
             if (mode == IslandMode.Open) Open(tab);
         }
@@ -170,6 +171,11 @@ sealed partial class IslandWindow
             host!.Store.Add(new Item(Kind.Note, $"Call with {call} · {DateTime.Now:g}\n\n"));
             SetMode(IslandMode.Closed);
             host.Pocket();
+        }));
+        buttons.Children.Add(Chip(CallRecorder.Recording ? "● Stop recording" : "Record my mic", CallRecorder.Recording, async () =>
+        {
+            Notice(CallRecorder.Recording ? await CallRecorder.Stop() : await CallRecorder.Start());
+            Refresh();
         }));
         panel.Children.Add(buttons);
         return Tile(panel);

@@ -58,6 +58,9 @@ sealed class AmbientWindow : Window
     readonly TextBlock title = Parts.Label(19, true), artist = Parts.Label(15, opacity: 0.65), note = Parts.Label(17, opacity: 0.5),
         miniTitle = Parts.Label(14, true), miniArtist = Parts.Label(12, opacity: 0.6);
     readonly Canvas verses = new();
+    /// Given by the app: lyric lines to the person's language, or null if it couldn't.
+    public Func<IReadOnlyList<string>, Task<List<string>?>>? Translator { get; set; }
+    List<string>? translated;
     readonly Canvas stage = new();
     readonly StackPanel left = new() { Spacing = 12 };
     readonly StackPanel classicControls = new() { Orientation = Orientation.Horizontal, Spacing = 14, Margin = new Thickness(12, 0, 0, 0) };
@@ -100,6 +103,20 @@ sealed class AmbientWindow : Window
         var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(52) };
         top.Children.Add(Parts.Round("\uE74A", "Lyrics earlier", 12, () => Shift(0.25)));
         top.Children.Add(Parts.Round("\uE74B", "Lyrics later", 12, () => Shift(-0.25)));
+        var translate = new Button { Content = "Translate", Background = Parts.White(0.12), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(14) };
+        ToolTipService.SetToolTip(translate, "Sends these lyrics to Wisp's model (Classic style)");
+        translate.Click += async (_, _) =>
+        {
+            if (Translator is null || song is null || song.Lines.Count == 0) return;
+            var asked = song;
+            translate.Content = "Translating…";
+            var made = await Translator(asked.Lines.Select(l => l.Text).ToList());
+            translate.Content = made is null ? "Couldn't translate" : "Translate";
+            if (made is null || song != asked) return;
+            translated = made;
+            Clear();
+        };
+        top.Children.Add(translate);
         top.Children.Add(LightMenu());
         top.Children.Add(Parts.Round(Parts.Close, "Close ambient mode", 13, () => { Close(); return Task.CompletedTask; }));
         root.Children.Add(top);
@@ -328,6 +345,7 @@ sealed class AmbientWindow : Window
         if (song != media.Lyrics.Song)
         {
             song = media.Lyrics.Song;
+            translated = null;
             Clear();
         }
         Canvas.SetLeft(verses, x + side + gap);
@@ -358,7 +376,7 @@ sealed class AmbientWindow : Window
                 block.MaxLines = 0;
                 block.TextWrapping = TextWrapping.WrapWholeWords;
                 block.Width = column;
-                block.Text = song.Lines[i].Text;
+                block.Text = translated is null ? song.Lines[i].Text : $"{song.Lines[i].Text}\n{translated[i]}";
                 ElementCompositionPreview.SetIsTranslationEnabled(block, true);
                 verses.Children.Add(block);
                 shown[i] = block;

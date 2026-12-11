@@ -148,10 +148,15 @@ sealed partial class IslandWindow : Window
     {
         var (w, h, _) = Shape;
         var width = (int)(w * Scale);
-        return ((GetSystemMetrics(0) - width) / 2, width, (int)(h * Scale));
+        if (screenArea.Width == 0 || !Follow) screenArea = new(0, 0, GetSystemMetrics(0), GetSystemMetrics(1));
+        return (screenArea.X + (screenArea.Width - width) / 2, width, (int)(h * Scale));
     }
 
     bool pill;
+    /// Move to whichever screen the pointer is on.
+    public bool Follow { get; set; }
+    Windows.Graphics.RectInt32 screenArea;
+
     public bool Pill
     {
         get => pill;
@@ -167,7 +172,7 @@ sealed partial class IslandWindow : Window
     {
         var (x, width, height) = Frame();
         var drop = Pill ? (int)(7 * Scale) : 0;
-        SetWindowPos(handle, -1, x, drop, width, height, 0x0010 | 0x0040); // keep focus where it is, show
+        SetWindowPos(handle, -1, x, screenArea.Y + drop, width, height, 0x0010 | 0x0040); // keep focus where it is, show
         var radius = (int)((Pill && mode == IslandMode.Closed ? Shape.Height / 2 : Shape.Radius) * Scale);
         // The region starts above the window, so only the bottom corners are round. Windows owns it afterwards.
         SetWindowRgn(handle, CreateRoundRectRgn(0, Pill ? 0 : -radius * 2, width + 1, height + 1, radius * 2, radius * 2), true);
@@ -191,8 +196,17 @@ sealed partial class IslandWindow : Window
     {
         if (Forced || mode is IslandMode.Ask or IslandMode.Open) return;
         GetCursorPos(out var p);
+        if (Follow && mode == IslandMode.Closed)
+        {
+            var there = Microsoft.UI.Windowing.DisplayArea.GetFromPoint(new(p.X, p.Y), Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).OuterBounds;
+            if (there.X != screenArea.X || there.Y != screenArea.Y)
+            {
+                screenArea = there;
+                Place();
+            }
+        }
         var (x, width, height) = Frame();
-        var inside = p.X >= x && p.X < x + width && p.Y >= 0 && p.Y < height + (int)(12 * Scale);
+        var inside = p.X >= x && p.X < x + width && p.Y >= screenArea.Y && p.Y < screenArea.Y + height + (int)(12 * Scale);
         var wanted = inside ? IslandMode.Peek : IslandMode.Closed;
         if (wanted == mode) since = DateTime.MinValue;
         else if (since == DateTime.MinValue) since = DateTime.UtcNow;
