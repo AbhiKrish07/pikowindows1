@@ -352,6 +352,10 @@ sealed class NotesWindow : Window
         menu.Items.Add(Entry("Copy", () => Copy(page.Text)));
         menu.Items.Add(Entry("Add picture…", AddPicture));
         menu.Items.Add(Entry("Add table", () => Append("| Item | Notes |\n| --- | --- |\n|  |  |")));
+        menu.Items.Add(Entry("Add whiteboard", () =>
+        {
+            if (vault.Attach(System.Text.Encoding.UTF8.GetBytes("{\"nodes\":[],\"edges\":[]}"), "Whiteboard.canvas") is { } name) Append($"![[{name}]]");
+        }));
         menu.Items.Add(Entry("Export as Markdown…", () => Export(page)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Entry("Move to Trash", () => { store.Remove(page.Id); open = null; Reload(); }));
@@ -678,6 +682,7 @@ sealed class NotesWindow : Window
                 part.Changed += text => { blocks[i] = new(BlockKind.Text, text); Save(); };
                 panel.Children.Add(part.View);
             }
+            else if (block.Kind == BlockKind.Board && vault.Attachment(block.Value) is { } file && File.Exists(file)) panel.Children.Add(BoardView.Make(file));
             else panel.Children.Add(Doodle.Text($"[{block.Value}]", 14, soft: true));
         }
         return panel;

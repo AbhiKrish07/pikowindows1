@@ -887,6 +887,23 @@ Test("habits and big files", () =>
     Equal("large", Path.GetFileName(Upkeep.Biggest(folder)[0].Path));
 });
 
+Test("whiteboard file", () =>
+{
+    var board = Board.Read("{\"nodes\":[{\"id\":\"a\",\"type\":\"file\",\"file\":\"x.md\",\"x\":-10,\"y\":0,\"color\":\"2\"}],\"extra\":1}")!;
+    var b = board.Add(5, 6);
+    board.Write(b, "hello");
+    board.Write("a", "never");
+    board.Join("a", b);
+    board.Join(b, "a");
+    Equal(1, board.Lines.Count());
+    var again = Board.Read(board.Json)!;
+    Equal(2, again.Cards.Count());
+    True(board.Json.Contains("\"extra\"") && board.Json.Contains("\"color\"") && !board.Json.Contains("never"));
+    again.Remove("a");
+    Equal(0, again.Lines.Count());
+    True(Board.Read("not json") is null);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

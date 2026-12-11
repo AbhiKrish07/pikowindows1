@@ -225,7 +225,13 @@ sealed class PetWindow : IDisposable
         }
     }
 
-    public void Celebrate() => happyUntil = DateTime.UtcNow.AddSeconds(2);
+    DateTime bouncedAt;
+
+    public void Celebrate()
+    {
+        happyUntil = DateTime.UtcNow.AddSeconds(2);
+        bouncedAt = DateTime.UtcNow;
+    }
 
     /// Twenty minutes with no keyboard or mouse and it dozes off.
     static bool Idle()
@@ -241,6 +247,10 @@ sealed class PetWindow : IDisposable
         {
             s.Clear(Draw.Black(0));
             var half = surface.Target.Size.Width / 2;
+            // Stretched while carried, a wobble after being put down, a gulp after being fed.
+            var seconds = (DateTime.UtcNow - bouncedAt).TotalSeconds;
+            var squash = held && moved ? -0.08f : seconds < 0.9 ? (float)(Math.Sin(seconds * 18) * 0.16 * (1 - seconds / 0.9)) : 0;
+            s.Transform = System.Numerics.Matrix3x2.CreateScale(1 + squash, 1 - squash, new System.Numerics.Vector2((float)half, (float)half * 1.7f));
             Wisp.Paint(s, half, half, 96, state, Environment.TickCount64 / 1000.0);
         }
         surface.Present();
@@ -270,6 +280,7 @@ sealed class PetWindow : IDisposable
                 held = false;
                 ReleaseCapture();
                 if (!moved) { click(); return 0; }
+                bouncedAt = DateTime.UtcNow;
                 // Dropped near the taskbar, it sits on it.
                 var bottom = WorkArea().Bottom - side + 2;
                 if (surface.At.Y > bottom - 45) surface.At.Y = bottom;

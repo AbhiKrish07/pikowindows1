@@ -689,7 +689,25 @@ public partial class App : Application
         var found = await Piko.Core.Update.Check(http, typeof(App).Assembly.GetName().Version!);
         if (found is null) shell?.Notify("Piko", "Couldn't check for updates.");
         else if (found.Length == 0) shell?.Notify("Piko", "You have the newest version.");
-        else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Piko.Core.Update.Page) { UseShellExecute = true });
+        else await Install(found);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int MessageBoxW(nint window, string text, string title, uint flags);
+
+    async Task Install(string tag)
+    {
+        // Yes / No, with No already chosen.
+        if (MessageBoxW(0, $"Piko {tag} is available. Download its installer from GitHub and run it?", "Update Piko", 0x4 | 0x100 | 0x40000) != 6) return;
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        var file = Path.Combine(Path.GetTempPath(), $"Piko-setup-{Guid.NewGuid():N}.exe");
+        if (!await Piko.Core.Update.Download(http, tag, file))
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Piko.Core.Update.Page) { UseShellExecute = true });
+            return;
+        }
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true });
+        Quit();
     }
 
     void ShowSticky()

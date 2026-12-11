@@ -132,6 +132,8 @@ sealed class CaptureWindow : Window
         this.addTo = addTo;
         pages = store.Items.Where(i => i.Kind == Kind.Note && !i.IsBlank).Take(3).ToList();
         Title = "Piko capture";
+        // Frosted glass behind the card.
+        SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();
 
         var panel = new StackPanel { Spacing = 6 };
         var wisp = Doodle.Plain(new Button { Content = "Ask Wisp  Ctrl+↩", FontSize = 11, Padding = new Thickness(6, 1, 6, 1), HorizontalAlignment = HorizontalAlignment.Right });
