@@ -123,7 +123,6 @@ sealed class NotesWindow : Window
     {
         var page = new Item(Kind.Note, "") { Folder = folder ?? (view == PocketView.Folder ? argument : null) };
         store.Add(page);
-        reading = false;
         Go(view, argument, page.Id);
         editor.Focus();
     }
