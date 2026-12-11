@@ -127,7 +127,8 @@ sealed partial class IslandWindow : Window
 
     /// The Agents tab is narrower and taller, as on the Mac.
     (double Width, double Height, double Radius) Shape =>
-        mode == IslandMode.Open && tab == IslandTab.Agents ? (640, 38 + 520, 28) : IslandShape.Size(mode);
+        mode != IslandMode.Open ? IslandShape.Size(mode)
+        : tab == IslandTab.Agents ? (640, 38 + 520, 28) : tab == IslandTab.Web ? (900, 38 + 540, 28) : IslandShape.Size(mode);
 
     (int X, int Width, int Height) Frame()
     {

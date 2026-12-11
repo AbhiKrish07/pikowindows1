@@ -15,6 +15,7 @@ public partial class App : Application
     WispWindow? wisp;
     Routines routines = null!;
     readonly Jobs jobs = new();
+    Browser browser = null!;
     DateTime routinesChecked;
     IslandWindow? island;
     AmbientWindow? ambient;
@@ -152,12 +153,14 @@ public partial class App : Application
             if (!shell.Hotkey('P', ShowCapture)) taken.Add("Ctrl+Alt+P");
             if (!shell.Hotkey('O', () => ShowNotes(true))) taken.Add("Ctrl+Alt+O");
             if (!shell.Hotkey(' ', ShowWisp)) taken.Add("Ctrl+Alt+Space");
+            if (!shell.Hotkey('V', async () => { ShowWisp(); await wisp!.Talk(); })) taken.Add("Ctrl+Alt+V");
             if (taken.Count > 0) shell.Notify("Shortcut in use", $"Another app has {string.Join(" and ", taken)}. Use the Piko icon instead.");
             if (store.LastError is { } error) shell.Notify("Piko", error);
 
             var queue = DispatcherQueue.GetForCurrentThread();
             ambientSettings = AmbientSettings.Load(data);
             routines = new Routines(data);
+            browser = new Browser(data);
             settings = AppSettings.Load(data);
             clips = new ClipHistory(string.IsNullOrEmpty(test)
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "Clips")
@@ -267,7 +270,7 @@ public partial class App : Application
 
     IslandHost Host() => new(store, clips, watcher, ShowAmbient, () => ShowNotes(false), ShowSettings, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude,
         () => Task.Run(() => AgentChanges.Scan(ClaudeProjects, DateTimeOffset.Now)),
-        () => Task.Run(() => AgentUsage.Scan(ClaudeProjects, CodexSessions, DateTimeOffset.UtcNow)), jobs, () => settings.AgentFolder, ChooseFolder, RunJob);
+        () => Task.Run(() => AgentUsage.Scan(ClaudeProjects, CodexSessions, DateTimeOffset.UtcNow)), jobs, () => settings.AgentFolder, ChooseFolder, RunJob, browser.View);
 
     string CodexSessions => Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is { Length: > 0 } test
         ? Path.Combine(test, "codex-sessions")
@@ -414,7 +417,7 @@ public partial class App : Application
     {
         if (wisp is null)
         {
-            wisp = new WispWindow(store, routines, Piko.Assistant.Tools.Music(
+            wisp = new WispWindow(store, routines, [browser.Tool(() => island!.Open(IslandTab.Web)), .. Piko.Assistant.Tools.Music(
                 () => media.Any ? $"{media.Title} by {media.Artist}, {(media.Playing ? "playing" : "paused")}" : "Nothing is playing.",
                 action => action == "next" ? media.Next() : action == "previous" ? media.Previous() : media.Toggle(),
                 said =>
@@ -428,7 +431,7 @@ public partial class App : Application
                             return $"Ambient mode is open in the {Piko.Core.Motion.Title(style)} style.";
                         }
                     return "Ambient mode is open.";
-                }));
+                })]);
             wisp.Closed += (_, _) => wisp = null;
         }
         wisp.Show();

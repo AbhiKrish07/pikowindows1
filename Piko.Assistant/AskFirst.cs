@@ -47,7 +47,14 @@ public static class AskFirst
         return tool switch
         {
             "open_url" => Site(Value(input, "url")),
-            "notch_browser" => Site(Value(input, "query")),
+            // A search sends its words out, so they must be the person's own.
+            "notch_browser" => Value(input, "action") switch
+            {
+                "open" => Site(Value(input, "query")) || Has(Value(input, "query")),
+                "search" => Has(Value(input, "query")),
+                _ => false,
+            },
+            "screen" => Value(input, "action") == "type" && Verb("type", "write", "enter", "say", "reply", "text") && Has(Value(input, "value")),
             "run_shortcut" => Has(Value(input, "name")),
             "mac_control" => Value(input, "action") switch
             {
@@ -71,6 +78,17 @@ public static class AskFirst
         {
             "open_url" when V("url").Length > 0 => ("Open this web page?", Shown(V("url"))),
             "notch_browser" when V("action") == "open" && V("query").Length > 0 => ("Open this web page?", Shown(V("query"))),
+            "notch_browser" when V("action") == "search" && V("query").Length > 0 => ("Search the web for this?", Shown(V("query"))),
+            "notch_browser" when V("action") == "click" => ("Click this on the web page?", Shown(V("query"))),
+            "notch_browser" when V("action") == "type" => ("Type this on the web page?", $"{Shown(V("query"))}\n\nInto: {V("into")}"),
+            "screen" when V("action") == "click" => ("Click this in your window?", Shown(V("name"))),
+            "screen" when V("action") == "type" => ("Type this into your window?", Shown(V("value"))),
+            "whatsapp_message" => ("Open WhatsApp with this message?", $"{V("to")}\n\n{Shown(V("message"))}"),
+            "github" when V("action") == "create_issue" => ("Create this GitHub issue?", $"{V("repo")}: {Shown(V("title"))}\n\n{Shown(V("body"))}"),
+            "linear" when V("action") == "create_issue" => ("Create this Linear issue?", $"{Shown(V("title"))}\n\n{Shown(V("description"))}"),
+            "notion" when V("action") is "create" or "append" => ("Change this Notion page?", $"{V("page")} {V("title")}\n\n{Shown(V("content"))}"),
+            "slack" when V("action") == "send" => ($"Send on Slack to {V("to")}?", Shown(V("message"))),
+            "todoist" when V("action") is "add" or "complete" => (V("action") == "add" ? "Add this to Todoist?" : "Complete this Todoist task?", Shown(V("content"))),
             "remember" when V("text").Length > 0 => ("Remember this?", Shown(V("text"))),
             "forget" when V("text").Length > 0 => ("Forget memories about this?", Shown(V("text"))),
             "routine" when V("action") == "add" => ("Do this on a schedule?", $"{Shown(V("name"))} at {V("time")} {V("days")}\n\n{Shown(V("prompt"))}"),

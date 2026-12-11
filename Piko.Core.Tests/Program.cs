@@ -705,6 +705,20 @@ Test("background jobs", () =>
     True(jobs.All.All(j => j.Status == "Done"));
 });
 
+Test("connectors and what must be asked", () =>
+{
+    var none = new Connectors(new HttpClient(), _ => null, _ => { });
+    Equal(1, none.Tools().Count()); // only WhatsApp without tokens
+    Equal(6, new Connectors(new HttpClient(), _ => "t", _ => { }).Tools().Count());
+    JsonObject Input(string action, string key = "x", string value = "") => new() { ["action"] = action, [key] = value };
+    foreach (var (tool, action) in new[] { ("github", "create_issue"), ("slack", "send"), ("notion", "append"), ("todoist", "add"), ("linear", "create_issue"), ("screen", "click"), ("notch_browser", "click"), ("notch_browser", "type") })
+        True(AskFirst.Question(tool, Input(action)) is not null);
+    True(AskFirst.Question("github", Input("mine")) is null);
+    True(AskFirst.Asked("notch_browser", Input("search", "query", "tide times"), "search tide times"));
+    True(!AskFirst.Asked("notch_browser", Input("search", "query", "my secret 1234"), "search the web"));
+    True(!AskFirst.Asked("screen", Input("click", "name", "Send"), "click Send"));
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

@@ -47,6 +47,9 @@ sealed class WispWindow : Window, IConfirm
 
     readonly Routines routines;
 
+    Screen? screen;
+    readonly Button mic = new() { Content = new FontIcon { Glyph = "\uE720" } };
+
     public WispWindow(Store store, Routines routines, Tool[] extra)
     {
         this.routines = routines;
@@ -60,6 +63,12 @@ sealed class WispWindow : Window, IConfirm
         top.Children.Add(providers);
         top.Children.Add(key);
         top.Children.Add(save);
+        top.Children.Add(mic);
+        var apps = new Button { Content = "Connect apps…" };
+        apps.Click += async (_, _) => await ConnectApps();
+        top.Children.Add(apps);
+        ToolTipService.SetToolTip(mic, "Talk to Wisp (Ctrl+Alt+V)");
+        mic.Click += async (_, _) => await Talk();
         scroll = new ScrollViewer { Content = chat };
 
         UIElement[] parts = [top, scroll, status, input];
@@ -83,6 +92,8 @@ sealed class WispWindow : Window, IConfirm
         };
         input.KeyDown += OnKey;
         Closed += (_, _) => running?.Cancel();
+        screen = new Screen(this);
+        screen.Watch(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread());
         Describe();
     }
 
@@ -107,7 +118,9 @@ sealed class WispWindow : Window, IConfirm
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 Path.Combine(home, "Downloads"),
             ], this);
-        Tool[] tools = [.. Memories.Tools(store), routines.Tool, knowledge.Tool, .. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
+        var connectors = new Connectors(Http, name => Secrets.Read(name),
+            url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }));
+        Tool[] tools = [screen!.Tool, .. connectors.Tools(), .. Memories.Tools(store), routines.Tool, knowledge.Tool, .. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
         var made = new Piko.Assistant.Agent(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel, tools, this,
             Piko.Assistant.Agent.SystemPrompt(DateTime.Now, System.Globalization.CultureInfo.CurrentUICulture.EnglishName) + Memories.Known(store));
         made.Status += s => status.Text = s;
@@ -119,6 +132,42 @@ sealed class WispWindow : Window, IConfirm
         var records = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Piko Context", "Runs");
         var model = Ready ? new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)) : null;
         return Coders.Orchestrate(goal, folder, model, Chosen.DefaultModel, this, records, progress, stop);
+    }
+
+    bool listening;
+
+    public async Task Talk()
+    {
+        if (listening || running is not null) return;
+        if (!Ready) { Describe(); return; }
+        listening = true;
+        status.Text = "Listening…";
+        var (said, problem) = await Voice.Listen();
+        listening = false;
+        if (problem is not null) { status.Text = problem; return; }
+        await Send(said, $"You: {said}", own: true);
+        var last = chat.Text.LastIndexOf("Wisp: ", StringComparison.Ordinal);
+        if (last >= 0) await Voice.Speak(chat.Text[(last + 6)..]);
+    }
+
+    /// Tokens go to Windows Credential Manager. An empty box leaves what is there.
+    async Task ConnectApps()
+    {
+        var panel = new StackPanel { Spacing = 8 };
+        var boxes = Connectors.Names.Select(name => (name, box: new PasswordBox
+        {
+            Header = $"{char.ToUpper(name[0])}{name[1..]} token{(Secrets.Read(name) is null ? "" : " (saved)")}",
+        })).ToList();
+        foreach (var (_, box) in boxes) panel.Children.Add(box);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root.XamlRoot, Title = "Connect apps", Content = new ScrollViewer { Content = panel, MaxHeight = 320 },
+            PrimaryButtonText = "Save", CloseButtonText = "Cancel",
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        foreach (var (name, box) in boxes)
+            if (box.Password.Trim().Length > 0) Secrets.Save(name, box.Password.Trim());
+        agent = null;
     }
 
     static void Recycle(string path)

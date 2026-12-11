@@ -8,10 +8,10 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace Piko.App;
 
-enum IslandTab { Home, Shelf, Clips, Agents }
+enum IslandTab { Home, Shelf, Clips, Agents, Web }
 
 /// What the open island reaches in the rest of the app.
-sealed record IslandHost(Store Store, ClipHistory Clips, ClipWatcher Watcher, Action Ambient, Action Pocket, Action Settings, Func<bool> ClaudeConnected, Action ToggleClaude, Func<Task<List<AgentChange>>> Changes, Func<Task<Usage>> Usage, Jobs Jobs, Func<string> Folder, Action ChooseFolder, Action<string> RunJob);
+sealed record IslandHost(Store Store, ClipHistory Clips, ClipWatcher Watcher, Action Ambient, Action Pocket, Action Settings, Func<bool> ClaudeConnected, Action ToggleClaude, Func<Task<List<AgentChange>>> Changes, Func<Task<Usage>> Usage, Jobs Jobs, Func<string> Folder, Action ChooseFolder, Action<string> RunJob, UIElement Web);
 
 /// The open island: Home, File shelf, Recent copies and Agents.
 sealed partial class IslandWindow
@@ -127,9 +127,13 @@ sealed partial class IslandWindow
             tabs.Children.Add(button);
         }
         tabs.Children.Add(Chip("Agents", tab == IslandTab.Agents, () => Open(IslandTab.Agents)));
+        tabs.Children.Add(Chip("Web", tab == IslandTab.Web, () => Open(IslandTab.Web)));
+        // The page stays put; rebuilding it would lose what is being typed.
+        if (tab == IslandTab.Web && body.Children.Count == 1 && body.Children[0] == host.Web) return;
         body.Children.Clear();
         body.Children.Add(tab switch
         {
+            IslandTab.Web => host.Web,
             IslandTab.Home => Home(),
             IslandTab.Shelf => Shelf(),
             IslandTab.Clips => Recent(),
