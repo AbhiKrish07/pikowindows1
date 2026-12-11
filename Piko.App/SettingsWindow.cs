@@ -30,6 +30,12 @@ sealed class AppSettings
     public bool VolumeNotices { get; set; }
     public bool WispBeside { get; set; }
     public bool Lite { get; set; }
+    public bool DeskTodo { get; set; }
+    public bool DeskMusic { get; set; }
+    public bool DeskClock { get; set; }
+    public bool Dock { get; set; }
+    /// A video to play behind the desktop icons; empty for none.
+    public string Wallpaper { get; set; } = "";
     public int IslandFont { get; set; }
     public int IslandSkin { get; set; }
     public double RestWidth { get; set; } = 1;
@@ -186,6 +192,23 @@ sealed class SettingsWindow : Window
 
         Switch("Keep the screen on while it shows", ambient.KeepAwake, v => { ambient.KeepAwake = v; ambient.Save(); });
         Press("Start now", act.StartSaver);
+
+        Head("Desktop");
+        Switch("To-do card on the desktop", app.DeskTodo, v => { app.DeskTodo = v; app.Save(); applied(); });
+        Switch("Music card on the desktop", app.DeskMusic, v => { app.DeskMusic = v; app.Save(); applied(); });
+        Switch("Clock card on the desktop", app.DeskClock, v => { app.DeskClock = v; app.Save(); applied(); });
+        Switch("Dock on the right edge (your taskbar stays as it is)", app.Dock, v => { app.Dock = v; app.Save(); applied(); });
+        Press("Choose a live wallpaper video…", async () =>
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            foreach (var kind in new[] { ".mp4", ".m4v", ".mov", ".wmv" }) picker.FileTypeFilter.Add(kind);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            if (await picker.PickSingleFileAsync() is not { } video) return;
+            app.Wallpaper = video.Path;
+            app.Save();
+            applied();
+        });
+        Press("Stop the live wallpaper", () => { app.Wallpaper = ""; app.Save(); applied(); });
 
         Head("Screen edge light");
         Switch("Edge light", ambient.EdgeLight, v => { ambient.EdgeLight = v; ambient.Save(); });

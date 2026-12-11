@@ -250,6 +250,7 @@ public partial class App : Application
         ShowSettings();
         ShowSticky();
         ambientSettings.DesktopLyrics = true;
+        settings.DeskTodo = settings.DeskMusic = settings.DeskClock = settings.Dock = true;
         Apply();
         island!.Observe();
         island.Notice("Saved");
@@ -415,6 +416,7 @@ public partial class App : Application
             pet?.Dispose();
             pet = null;
         }
+        ApplyDesk();
         if (soundsFor != settings.Sounds)
         {
             sounds?.Dispose();
@@ -427,6 +429,46 @@ public partial class App : Application
             desktop?.Dispose();
             desktop = null;
         }
+    }
+
+    TodoCard? todoCard;
+    MusicCard? musicCard;
+    ClockCard? clockCard;
+    DockWindow? dock;
+    LiveWallpaper? wallpaper;
+    DispatcherQueueTimer? deskTimer;
+
+    /// The desktop cards, the dock and the live wallpaper, as the settings say.
+    void ApplyDesk()
+    {
+        void Card<T>(bool wanted, ref T? card, Func<T> make) where T : DeskCard
+        {
+            if (wanted && card is null) (card = make()).Put();
+            else if (!wanted && card is not null) { card.Close(); card = null; }
+        }
+        Card(settings.DeskTodo, ref todoCard, () => new TodoCard(store, data));
+        Card(settings.DeskMusic, ref musicCard, () => new MusicCard(media, data));
+        Card(settings.DeskClock, ref clockCard, () => new ClockCard(data));
+        if (settings.Dock && dock is null) dock = new DockWindow(media, () => settings.Quick);
+        else if (!settings.Dock && dock is not null) { dock.Close(); dock = null; }
+        if (wallpaper is not null && wallpaper.Path != settings.Wallpaper) { wallpaper.Close(); wallpaper = null; }
+        if (wallpaper is null && !settings.Lite && File.Exists(settings.Wallpaper))
+        {
+            var made = new LiveWallpaper(settings.Wallpaper);
+            if (made.Placed) wallpaper = made;
+            else { made.Close(); shell?.Notify("Piko", "Windows wouldn't let a video go behind the icons."); }
+        }
+        if (deskTimer is not null) return;
+        deskTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        deskTimer.Interval = TimeSpan.FromSeconds(1);
+        deskTimer.Tick += (_, _) =>
+        {
+            todoCard?.Tick();
+            musicCard?.Tick();
+            clockCard?.Tick();
+            if (DateTime.Now.Second % 3 == 0) dock?.Tick();
+        };
+        deskTimer.Start();
     }
 
     void ShowSettings()
@@ -646,6 +688,27 @@ public partial class App : Application
                 ambient!.Choose(style, save: false);
                 await Hold($"ambient-{style.ToString().ToLowerInvariant()}");
             }
+            ambient!.Close();
+            pet.Hidden = false;
+            // The build machine's console covers the desktop.
+            if (Type.GetTypeFromProgID("Shell.Application") is { } kind)
+                kind.InvokeMember("MinimizeAll", System.Reflection.BindingFlags.InvokeMethod, null, Activator.CreateInstance(kind), null);
+            settings.DeskTodo = settings.DeskMusic = settings.DeskClock = settings.Dock = true;
+            ApplyDesk();
+            await Hold("desktop");
+            var video = Path.Combine(data, "wallpaper.mp4");
+            try
+            {
+                var film = new Windows.Media.Editing.MediaComposition();
+                film.Clips.Add(Windows.Media.Editing.MediaClip.CreateFromColor(Draw.Rgb(0x7A1E3A), TimeSpan.FromSeconds(3)));
+                var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(data);
+                await film.RenderToFileAsync(await folder.CreateFileAsync("wallpaper.mp4"));
+                settings.Wallpaper = video;
+                ApplyDesk();
+                await Task.Delay(3000);
+                await Hold("desktop-wallpaper");
+            }
+            catch (Exception e) { File.WriteAllText(Path.Combine(data, "smoke.txt"), "no test video: " + e.Message); }
             Environment.Exit(0);
         }
         catch (Exception e)
@@ -927,6 +990,8 @@ public partial class App : Application
         preferences?.Close();
         pet?.Dispose();
         desktop?.Dispose();
+        wallpaper?.Close();
+        dock?.Close();
         sounds?.Dispose();
         sticky?.Close();
         beside?.Close();

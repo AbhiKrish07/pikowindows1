@@ -35,6 +35,8 @@ sealed partial class IslandWindow : Window
     readonly Equalizer equalizer = new() { HorizontalAlignment = HorizontalAlignment.Right };
     readonly TextBlock count = Parts.Label(12, true), title = Parts.Label(16, true), line = Parts.Label(13, opacity: 0.55), pocket = Parts.Label(11, opacity: 0.55);
     readonly Scrubber scrubber;
+    readonly TextBlock heading = Parts.Label(12, true);
+    bool titled;
     readonly Button toggle;
     IslandMode mode = IslandMode.Closed;
     readonly Grid card = new() { Margin = new Thickness(14, IslandShape.TopHeight, 14, 14), RowSpacing = 7, Visibility = Visibility.Collapsed };
@@ -67,6 +69,10 @@ sealed partial class IslandWindow : Window
         notice.VerticalAlignment = VerticalAlignment.Center;
         notice.MaxWidth = 350;
         closed.Children.Add(notice);
+        heading.HorizontalAlignment = HorizontalAlignment.Center;
+        heading.VerticalAlignment = VerticalAlignment.Center;
+        heading.Margin = new Thickness(32, 0, 32, 0);
+        closed.Children.Add(heading);
 
         toggle = Parts.Round(Parts.Play, "Play or pause", 17 * 1.3, media.Toggle);
         var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(-10, 0, 0, 0) };
@@ -142,6 +148,7 @@ sealed partial class IslandWindow : Window
             if (mode != IslandMode.Open)
             {
                 var (usual, tall, round) = IslandShape.Size(mode);
+                if (mode == IslandMode.Closed && media.Any) usual = Math.Max(usual, 300);
                 return (usual * (mode == IslandMode.Closed ? restWidth : hoverWidth), tall, round);
             }
             if (tab == IslandTab.Agents) return (640, 38 + 520, 28);
@@ -330,6 +337,9 @@ sealed partial class IslandWindow : Window
         notice.Visibility = Noticing ? Visibility.Visible : Visibility.Collapsed;
         if (Noticing) count.Visibility = Visibility.Collapsed;
         title.Text = media.Any ? media.Title : "Nothing playing";
+        heading.Text = media.Any ? $"{media.Title}  ·  {media.Artist}" : "";
+        heading.Visibility = media.Any && !Noticing && mode == IslandMode.Closed ? Visibility.Visible : Visibility.Collapsed;
+        if (titled != media.Any) { titled = media.Any; Place(); }
         // The song on the Home tab, without rebuilding the box someone may be typing in.
         if (tab == IslandTab.Home && mode == IslandMode.Open && lastSong != media.Title + media.Playing) Refresh();
         lastSong = media.Title + media.Playing;

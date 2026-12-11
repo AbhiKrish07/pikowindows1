@@ -21,6 +21,7 @@ Open Wisp (Ctrl+Alt+Space), then either paste an API key and press **Save key**,
 - [ ] Join a call, open the call tab, **Show picture**
 - [ ] Browser tab: two tabs, pin a page
 - [ ] A sticky note: drag it, resize it, close it
+- [ ] Settings → Desktop: to-do, music and clock cards (drag them, check they stay blurred), the dock, a live wallpaper video
 - [ ] Settings: every section; export your data
 - [ ] Restart the PC and check your notes are still there
 
