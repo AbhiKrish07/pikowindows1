@@ -93,6 +93,28 @@ public sealed record Block(BlockKind Kind, string Value = "", List<List<string>>
     public static string Join(IEnumerable<Block> blocks) => string.Join('\n', blocks.Select(b => b.Markdown));
 }
 
+/// What "/" and "[[" offer while typing.
+public sealed record Choice(string Name, string Insert);
+
+public static class SlashChoices
+{
+    public static Choice[] Blocks(DateTime now) =>
+    [
+        new("Heading", "## "), new("Smaller heading", "### "), new("To-do", Lists.Open), new("Bullet", "• "), new("Numbered list", "1. "),
+        new("Quote", "> "), new("Code block", "```\n\n```"), new("Table", "| Item | Notes |\n| --- | --- |\n|  |  |"),
+        new("Board", "| Task | Status |\n| --- | --- |\n|  | To do |"), new("Divider", "---\n"),
+        new("Today's date", now.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)), new("Link to a page", "[["),
+    ];
+
+    /// What was just typed opens a menu: "/" at the start of a word, or "[[". Returns the trigger's length, or 0.
+    public static int Trigger(string text, int cursor)
+    {
+        if (cursor < 1 || cursor > text.Length) return 0;
+        if (text[cursor - 1] == '/') return cursor == 1 || char.IsWhiteSpace(text[cursor - 2]) ? 1 : 0;
+        return cursor >= 2 && text[cursor - 1] == '[' && text[cursor - 2] == '[' ? 2 : 0;
+    }
+}
+
 /// A replacement in a note's text. Positions are UTF-16 units, as on the Mac.
 public readonly record struct Edit(int Location, int Length, string Text)
 {

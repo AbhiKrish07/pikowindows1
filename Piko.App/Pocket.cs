@@ -27,7 +27,7 @@ sealed class NotesWindow : Window
     PocketView view = PocketView.All;
     string argument = "";
     Guid? open;
-    bool reading;
+    (Guid Id, string Text, FrameworkElement View)? drawn;
 
     public NotesWindow(Store store, Vault vault, PocketActions actions)
     {
@@ -39,6 +39,9 @@ sealed class NotesWindow : Window
         Content = root;
         this.Size(1040, 700);
         search.TextChanged += (_, _) => ShowContent();
+        var jump = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control };
+        jump.Invoked += (_, e) => { e.Handled = true; search.Focus(FocusState.Programmatic); search.SelectAll(); };
+        root.KeyboardAccelerators.Add(jump);
         add.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) Add(); };
         Build();
     }
@@ -50,8 +53,9 @@ sealed class NotesWindow : Window
             if (kept.Parent is Border border) border.Child = null;
             else if (kept.Parent is Panel panel) panel.Children.Remove(kept);
             else if (kept.Parent is ScrollViewer scroll) scroll.Content = null;
-        editor = new NoteEditor();
+        editor = Editor();
         editor.Changed += Keep;
+        drawn = null;
         root.Children.Clear();
         root.ColumnDefinitions.Clear();
         root.Background = Doodle.Background;
@@ -304,7 +308,7 @@ sealed class NotesWindow : Window
         menu.Items.Add(Entry("Copy", () => Copy(page.Text)));
         menu.Items.Add(Entry("Add picture…", AddPicture));
         menu.Items.Add(Entry("Add table", () => Append("| Item | Notes |\n| --- | --- |\n|  |  |")));
-        menu.Items.Add(Entry(reading ? "Edit page" : "Show pictures and tables", () => { reading = !reading; ShowContent(); }));
+        menu.Items.Add(Entry("Export as Markdown…", () => Export(page)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Entry("Move to Trash", () => { store.Remove(page.Id); open = null; Reload(); }));
         var button = Icon("", "More", () => { });
@@ -503,7 +507,16 @@ sealed class NotesWindow : Window
         if (item.Kind == Kind.Note)
         {
             FrameworkElement body;
-            if (reading) body = new ScrollViewer { Content = Rendered(item.Text) };
+            var blocks = Block.Parse(item.Text);
+            if (blocks.Any(b => b.Kind != BlockKind.Text))
+            {
+                // Typing in a part keeps the same view, so the cursor stays where it is.
+                if (drawn is not { } kept || kept.Id != item.Id || kept.Text != item.Text)
+                    drawn = (item.Id, item.Text, new ScrollViewer { Content = Rendered(item.Id, blocks) });
+                var view = drawn.Value.View;
+                if (view.Parent is Panel holder) holder.Children.Remove(view);
+                body = view;
+            }
             else
             {
                 if (editor.View.Parent is Panel old) old.Children.Remove(editor.View);
@@ -568,50 +581,124 @@ sealed class NotesWindow : Window
         // A copy goes beside the pages, as on the Mac.
         if (vault.Attach(await File.ReadAllBytesAsync(file.Path), file.Name) is { } name)
         {
-            reading = true;
             Append($"![[{name}]]");
         }
     }
 
-    /// The page with its tables and pictures drawn.
-    StackPanel Rendered(string text)
+    NoteEditor Editor(bool toolbar = true) => new(toolbar) { Pages = () => store.Items.Where(i => i.Kind == Kind.Note && i.Id != open).Select(i => i.Title) };
+
+    /// The page with its tables and pictures drawn where they are, all of it still editable.
+    StackPanel Rendered(Guid id, List<Block> blocks)
     {
+        // Somewhere to keep writing after a picture or table that ends the page.
+        if (blocks[^1].Kind != BlockKind.Text) blocks.Add(new(BlockKind.Text, ""));
         var panel = new StackPanel { Spacing = 10 };
-        foreach (var block in Block.Parse(text))
+        void Save()
         {
-            if (block.Kind == BlockKind.Table && block.Rows is { Count: > 0 } rows)
-            {
-                var table = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
-                var columns = rows.Max(r => r.Count);
-                for (var c = 0; c < columns; c++) table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                for (var r = 0; r < rows.Count; r++)
-                {
-                    table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                    for (var c = 0; c < columns; c++)
-                    {
-                        var cell = new Border
-                        {
-                            Child = Doodle.Text(c < rows[r].Count ? rows[r][c] : "", 13, bold: r == 0), MinWidth = 120,
-                            Padding = new Thickness(8, 4, 8, 4), BorderBrush = Doodle.Soft, BorderThickness = new Thickness(0.5),
-                        };
-                        Grid.SetRow(cell, r);
-                        Grid.SetColumn(cell, c);
-                        table.Children.Add(cell);
-                    }
-                }
-                panel.Children.Add(table);
-            }
+            var text = Block.Join(blocks);
+            if (drawn is { } kept && kept.Id == id) drawn = (id, text, kept.View);
+            Keep(text);
+        }
+        void Redraw()
+        {
+            drawn = null;
+            Save();
+            ShowContent();
+        }
+        for (var index = 0; index < blocks.Count; index++)
+        {
+            var i = index;
+            var block = blocks[i];
+            if (block.Kind == BlockKind.Table && block.Rows is { Count: > 0 } rows) panel.Children.Add(TableView(rows, Save, Redraw));
             else if (block.Kind == BlockKind.Image && vault.Attachment(block.Value) is { } path && File.Exists(path))
                 panel.Children.Add(new Image { Source = new BitmapImage(new Uri(path)), MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left });
-            else
+            else if (block.Kind == BlockKind.Text)
             {
-                var words = Doodle.Text(block.Kind == BlockKind.Text ? block.Value : $"[{block.Value}]", 14);
-                words.TextWrapping = TextWrapping.Wrap;
-                words.IsTextSelectionEnabled = true;
-                panel.Children.Add(words);
+                var part = Editor(toolbar: false);
+                part.Text = block.Value;
+                part.Changed += text => { blocks[i] = new(BlockKind.Text, text); Save(); };
+                panel.Children.Add(part.View);
             }
+            else panel.Children.Add(Doodle.Text($"[{block.Value}]", 14, soft: true));
         }
         return panel;
+    }
+
+    bool asBoard;
+
+    /// A Markdown table you can type in. With a "Status" column it also shows as a board.
+    StackPanel TableView(List<List<string>> rows, Action save, Action redraw)
+    {
+        var holder = new StackPanel { Spacing = 6 };
+        var columns = rows.Max(r => r.Count);
+        var status = rows[0].FindIndex(c => c.Equals("Status", StringComparison.OrdinalIgnoreCase));
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        if (status >= 0)
+        {
+            tools.Children.Add(Doodle.Pill("Table", () => { asBoard = false; redraw(); }, filled: !asBoard));
+            tools.Children.Add(Doodle.Pill("Board", () => { asBoard = true; redraw(); }, filled: asBoard));
+        }
+        if (status >= 0 && asBoard)
+        {
+            var board = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            var names = new[] { "To do", "Doing", "Done" }.Concat(rows.Skip(1).Select(r => r[status]).Where(s => s.Length > 0)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var name in names)
+            {
+                var column = new StackPanel { Width = 170, Spacing = 6 };
+                column.Children.Add(Doodle.Text(name, 12, soft: true, bold: true));
+                foreach (var row in rows.Skip(1).Where(r => r[status].Equals(name, StringComparison.OrdinalIgnoreCase) || (r[status].Length == 0 && name == "To do")))
+                {
+                    var card = Doodle.Pill(row[status == 0 && columns > 1 ? 1 : 0], null);
+                    card.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    var move = new MenuFlyout();
+                    foreach (var to in names)
+                    {
+                        var entry = new MenuFlyoutItem { Text = "Move to " + to };
+                        entry.Click += (_, _) => { row[status] = to; redraw(); };
+                        move.Items.Add(entry);
+                    }
+                    card.Flyout = move;
+                    column.Children.Add(card);
+                }
+                board.Children.Add(column);
+            }
+            holder.Children.Add(tools);
+            holder.Children.Add(new ScrollViewer { Content = board, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            return holder;
+        }
+        var table = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
+        for (var c = 0; c < columns; c++) table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        for (var r = 0; r < rows.Count; r++)
+        {
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (var c = 0; c < columns; c++)
+            {
+                var (row, column) = (r, c);
+                var cell = new TextBox { Text = rows[r][c], MinWidth = 120, FontSize = 13, CornerRadius = new CornerRadius(0), FontWeight = r == 0 ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal };
+                cell.TextChanged += (_, _) =>
+                {
+                    if (rows[row][column] == cell.Text) return;
+                    rows[row][column] = cell.Text;
+                    save();
+                };
+                Grid.SetRow(cell, r);
+                Grid.SetColumn(cell, c);
+                table.Children.Add(cell);
+            }
+        }
+        tools.Children.Add(Doodle.Pill("+ Row", () => { rows.Add(Enumerable.Repeat("", columns).ToList()); redraw(); }));
+        tools.Children.Add(Doodle.Pill("+ Column", () => { foreach (var row in rows) row.Add(""); redraw(); }));
+        holder.Children.Add(table);
+        holder.Children.Add(tools);
+        return holder;
+    }
+
+    async void Export(Item page)
+    {
+        var picker = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = string.Concat(page.Title.Split(Path.GetInvalidFileNameChars())) };
+        picker.FileTypeChoices.Add("Markdown", [".md"]);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        if (await picker.PickSaveFileAsync() is { } file) await Windows.Storage.FileIO.WriteTextAsync(file, page.Text);
     }
 
     void Keep(string text)

@@ -17,6 +17,8 @@ sealed class NoteEditor
     bool styling;
     public Grid View { get; } = new() { RowSpacing = 6 };
     public event Action<string>? Changed;
+    /// Page titles offered after "[[".
+    public Func<IEnumerable<string>> Pages { get; set; } = () => [];
 
     public NoteEditor(bool toolbar = true)
     {
@@ -63,14 +65,60 @@ sealed class NoteEditor
             if (styling) return;
             var text = Text;
             if (text == styled) return;
+            var typed = text.Length == styled.Length + 1;
             Style(text);
             Changed?.Invoke(text);
+            var cursor = box.Document.Selection.StartPosition;
+            if (typed && SlashChoices.Trigger(text, cursor) is > 0 and var length) Menu(cursor - length, length);
         };
         box.PreviewKeyDown += OnKey;
         box.AddHandler(UIElement.TappedEvent, new TappedEventHandler(Tapped), true);
     }
 
     public bool Enabled { set => box.IsEnabled = value; }
+
+    /// The list under the cursor: type to narrow it, Enter or a click picks, Esc leaves what you typed.
+    void Menu(int start, int length)
+    {
+        var all = length == 1 ? SlashChoices.Blocks(DateTime.Now) : Pages().Distinct().Select(t => new Choice(t, "[[" + t + "]]")).ToArray();
+        if (all.Length == 0) return;
+        var find = new TextBox { PlaceholderText = length == 1 ? "Add…" : "Link to…" };
+        var list = new ListView { MaxHeight = 280, IsItemClickEnabled = true };
+        var panel = new StackPanel { Width = 230, Spacing = 6 };
+        panel.Children.Add(find);
+        panel.Children.Add(list);
+        var menu = new Flyout { Content = panel };
+        List<Choice> shown = [];
+        void Fill()
+        {
+            shown = all.Where(c => c.Name.Contains(find.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).Take(30).ToList();
+            list.ItemsSource = shown.Select(c => c.Name).ToList();
+            list.SelectedIndex = shown.Count > 0 ? 0 : -1;
+        }
+        void Pick(int index)
+        {
+            if (index < 0 || index >= shown.Count) return;
+            menu.Hide();
+            var choice = shown[index];
+            Apply(new Edit(start, length, choice.Insert));
+            Focus();
+            if (choice.Insert == "[[") Menu(start, 2);
+        }
+        find.TextChanged += (_, _) => Fill();
+        find.KeyDown += (_, e) =>
+        {
+            if (e.Key == VirtualKey.Enter) { e.Handled = true; Pick(list.SelectedIndex); }
+            else if (e.Key is VirtualKey.Down or VirtualKey.Up && shown.Count > 0)
+            {
+                e.Handled = true;
+                list.SelectedIndex = (list.SelectedIndex + (e.Key == VirtualKey.Down ? 1 : shown.Count - 1)) % shown.Count;
+            }
+        };
+        list.ItemClick += (_, e) => Pick(shown.FindIndex(c => c.Name == (string)e.ClickedItem));
+        Fill();
+        box.Document.Selection.GetRect(Microsoft.UI.Text.PointOptions.ClientCoordinates, out var at, out _);
+        menu.ShowAt(box, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(at.Left, at.Bottom + 4) });
+    }
     public void Bullet() { Prefix("• "); Focus(); }
     public void ToDo() { Prefix(Lists.Open); Focus(); }
     public void Heading() { Prefix("## "); Focus(); }

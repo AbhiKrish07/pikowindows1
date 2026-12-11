@@ -856,6 +856,16 @@ Test("wake phrase and copy offers", () =>
     Equal("long", Offer.Classify(string.Join(' ', Enumerable.Repeat("word", 400)))!);
 });
 
+Test("slash and link menus", () =>
+{
+    Equal(1, SlashChoices.Trigger("/", 1));
+    Equal(1, SlashChoices.Trigger("hi /", 4));
+    Equal(0, SlashChoices.Trigger("and/", 4));
+    Equal(2, SlashChoices.Trigger("see [[", 6));
+    var board = SlashChoices.Blocks(new DateTime(2026, 1, 2)).Single(c => c.Name == "Board").Insert;
+    Equal(board, Block.Join(Block.Parse(board)));
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {
