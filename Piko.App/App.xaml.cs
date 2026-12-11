@@ -447,6 +447,7 @@ public partial class App : Application
             island.Notice("Charging · 64%");
             await Hold("island-notice");
             settings.Widgets = ["today", "note", "focus", "system", "month", "analog"];
+            settings.Quick = ["https://example.com", "notepad"];
             island.Open(IslandTab.Home);
             await Hold("island-widgets");
             settings.Widgets = ["sound", "bluetooth", "cat", "tree", "heart", "quote"];

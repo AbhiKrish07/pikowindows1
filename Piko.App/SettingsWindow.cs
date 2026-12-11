@@ -20,7 +20,7 @@ sealed class AppSettings
     public int Theme { get; set; }
     /// 0 is off.
     public int Sounds { get; set; }
-    public List<string> Widgets { get; set; } = ["music", "tasks", "clock"];
+    public List<string> Widgets { get; set; } = [.. Piko.Core.Widgets.Standard];
     /// Addresses or programs for the Quick access widget.
     public List<string> Quick { get; set; } = [];
     /// Only sent to the weather service, and only if filled in.

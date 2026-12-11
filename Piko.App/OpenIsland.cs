@@ -143,41 +143,245 @@ sealed partial class IslandWindow
         });
     }
 
-    /// The chosen widgets, three to a row.
+    /// The chosen widgets side by side, each on its own pane, wrapping as the Mac does.
     UIElement Home()
     {
-        var chosen = host!.Widgets();
-        var grid = new Grid { ColumnSpacing = 7, RowSpacing = 7 };
-        for (var i = 0; i < 3; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(i == 0 && chosen.Count > 0 && chosen[0] == "music" ? 330 : 1, i == 0 && chosen.Count > 0 && chosen[0] == "music" ? GridUnitType.Pixel : GridUnitType.Star) });
-        for (var i = 0; i < chosen.Count; i++)
+        var all = new StackPanel { Spacing = 7 };
+        foreach (var row in HomeRows())
         {
-            if (i % 3 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(162) });
-            var inside = chosen[i] switch { "music" => Music(), "tasks" => TaskTile(), "clock" => Clock(), var other => Extra(other) };
-            if (inside is null) continue;
-            var tile = Tile(inside);
-            Grid.SetColumn(tile, i % 3);
-            Grid.SetRow(tile, i / 3);
-            grid.Children.Add(tile);
+            var line = new Grid { ColumnSpacing = 7, Height = 162 };
+            foreach (var id in row)
+            {
+                var inside = id switch { "music" => Music(), "tasks" => TaskTile(), "today" => Today(), "apps" => QuickAccess(), "note" => Mind(), "focus" => Focus(), "clock" => Clock(), var other => Extra(other) };
+                if (inside is null) continue;
+                // The music keeps its width; the others share what is left in proportion.
+                var width = id == "music" && row.Count > 1 ? new GridLength(Widgets.Width(id) + 16) : new GridLength(Widgets.Width(id), GridUnitType.Star);
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+                var tile = Tile(inside);
+                tile.Padding = new Thickness(8);
+                Grid.SetColumn(tile, line.ColumnDefinitions.Count - 1);
+                line.Children.Add(tile);
+            }
+            all.Children.Add(line);
         }
-        return grid;
+        return all;
     }
 
     UIElement Music()
     {
         var cover = Parts.Cover();
-        Parts.Fill(cover, media, 100);
-        var song = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Width = 190 };
+        Parts.Fill(cover, media, 118);
+        var song = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Width = 130 };
         song.Children.Add(Words(media.Any ? media.Title : "Nothing playing", 14, true));
         song.Children.Add(Words(media.Any ? media.Artist : "Play something", 12, false, 0.55));
-        var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
-        transport.Children.Add(Small(Parts.Previous, "Previous track", async () => await media.Previous()));
-        transport.Children.Add(Small(media.Playing ? Parts.Pause : Parts.Play, "Play or pause", async () => await media.Toggle()));
-        transport.Children.Add(Small(Parts.Next, "Next track", async () => await media.Next()));
+        var share = media.Duration > 0 ? Math.Clamp(media.Elapsed / media.Duration, 0, 1) : 0;
+        var track = new Grid { Height = 4, Margin = new Thickness(0, 6, 0, 0) };
+        track.Children.Add(new Border { Background = Parts.White(0.22), CornerRadius = new CornerRadius(2) });
+        track.Children.Add(new Border { Background = Parts.White(), CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Width = 130 * share });
+        song.Children.Add(track);
+        var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
+        transport.Children.Add(Bare(Parts.Previous, "Previous track", 14, async () => await media.Previous()));
+        transport.Children.Add(Bare(media.Playing ? Parts.Pause : Parts.Play, "Play or pause", 19, async () => await media.Toggle()));
+        transport.Children.Add(Bare(Parts.Next, "Next track", 14, async () => await media.Next()));
         song.Children.Add(transport);
-        var music = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        var music = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
         music.Children.Add(cover);
         music.Children.Add(song);
         return music;
+    }
+
+    /// An icon with no circle behind it.
+    static Button Bare(string glyph, string name, double size, Action act)
+    {
+        var button = Small(glyph, name, act);
+        button.Content = new FontIcon { Glyph = glyph, FontSize = size };
+        button.Background = Parts.White(0);
+        button.Height = 30;
+        return button;
+    }
+
+    /// The month, what comes next, and yesterday, today and tomorrow.
+    UIElement Today()
+    {
+        var grid = new Grid();
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var list = new StackPanel { Spacing = 5 };
+        var head = new Grid();
+        head.Children.Add(Words(DateTime.Now.ToString("MMMM"), 13, true));
+        var add = Bare("\uE710", "New reminder", 11, () => Open(IslandTab.Home));
+        add.Click += (_, _) => { SetMode(IslandMode.Closed); host!.Pocket(); };
+        add.HorizontalAlignment = HorizontalAlignment.Right;
+        add.Height = 20;
+        head.Children.Add(add);
+        list.Children.Add(head);
+
+        var store = host!.Store;
+        var agenda = store.Items.Where(i => i.Kind == Kind.Reminder && !i.Done)
+            .Select(i => (Title: i.Text, Time: i.Due ?? DateTimeOffset.Now, Colour: 0xF2A33Cu, Id: (Guid?)i.Id))
+            .Concat(Piko.Core.Tasks.Open(store.Items).Where(t => t.At is not null).Select(t => (Title: t.Text, Time: t.At!.Value, Colour: 0x5CC8FFu, Id: (Guid?)null)))
+            .OrderBy(e => e.Time).Take(2).ToList();
+        if (agenda.Count == 0) list.Children.Add(Words("No reminders yet.", 11, false, 0.55));
+        foreach (var entry in agenda)
+        {
+            var row = new Grid { ColumnSpacing = 7 };
+            foreach (var width in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto }) row.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+            row.Children.Add(new Border { Width = 3, Height = 28, CornerRadius = new CornerRadius(1.5), Background = Hex(entry.Colour) });
+            var words = new StackPanel();
+            words.Children.Add(Words(entry.Title, 12, true));
+            words.Children.Add(Words(entry.Time.LocalDateTime.ToString(entry.Time.LocalDateTime.Date == DateTime.Today ? "t" : "ddd t"), 10, false, 0.55));
+            Grid.SetColumn(words, 1);
+            row.Children.Add(words);
+            if (entry.Id is { } id)
+            {
+                var done = Bare("\uEA3A", "Mark done", 13, () => { store.Update(id, i => i.Done = true); Refresh(); });
+                Grid.SetColumn(done, 2);
+                row.Children.Add(done);
+            }
+            list.Children.Add(row);
+        }
+        grid.Children.Add(list);
+
+        var days = new Grid { ColumnSpacing = 4 };
+        for (var offset = -1; offset <= 1; offset++)
+        {
+            days.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var day = DateTime.Today.AddDays(offset);
+            var cell = new StackPanel();
+            foreach (var (text, size, bold, opacity) in new[] { (day.ToString("ddd"), 9.0, false, 0.55), (day.Day.ToString(), 12.0, true, 1.0) })
+            {
+                var line = Words(text, size, bold, opacity);
+                line.HorizontalAlignment = HorizontalAlignment.Center;
+                cell.Children.Add(line);
+            }
+            var box = new Border { Child = cell, Background = Parts.White(offset == 0 ? 0.16 : 0), CornerRadius = new CornerRadius(7), Padding = new Thickness(0, 2, 0, 3) };
+            Grid.SetColumn(box, offset + 1);
+            days.Children.Add(box);
+        }
+        Grid.SetRow(days, 1);
+        grid.Children.Add(days);
+        return grid;
+    }
+
+    static Microsoft.UI.Xaml.Media.SolidColorBrush Hex(uint rgb) => new(Windows.UI.Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+
+    static readonly uint[][] TileColours = [[0xFFB03A, 0xF2456B], [0x52E5FF, 0x2B6CF6], [0x8F7BFF, 0x4A2FD6], [0x9BE15D, 0x12B886], [0xFF6FA8, 0x8B2FC9]];
+
+    /// Up to five coloured tiles, then Add.
+    UIElement QuickAccess()
+    {
+        var list = new StackPanel { Spacing = 6 };
+        list.Children.Add(Words("Quick access", 13, true));
+        var grid = new Grid { ColumnSpacing = 8, RowSpacing = 6, HorizontalAlignment = HorizontalAlignment.Left };
+        for (var i = 0; i < 3; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+        for (var i = 0; i < 2; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var quick = host!.Quick().Take(5).ToList();
+        for (var i = 0; i <= quick.Count; i++)
+        {
+            var add = i == quick.Count;
+            var what = add ? "" : quick[i];
+            var name = add ? "Add" : Path.GetFileNameWithoutExtension(what.TrimEnd('/', '\\'));
+            var colours = TileColours[name.Sum(c => c) % TileColours.Length];
+            Microsoft.UI.Xaml.Media.Brush fill = add ? Parts.White(0.12) : new Microsoft.UI.Xaml.Media.LinearGradientBrush
+            {
+                StartPoint = new(0.5, 0), EndPoint = new(0.5, 1),
+                GradientStops =
+                {
+                    new Microsoft.UI.Xaml.Media.GradientStop { Color = Hex(colours[0]).Color, Offset = 0 },
+                    new Microsoft.UI.Xaml.Media.GradientStop { Color = Hex(colours[1]).Color, Offset = 1 },
+                },
+            };
+            var face = new Button
+            {
+                Content = add ? "+" : name.Length > 2 ? name[..2] : name, Width = 40, Height = 36, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
+                FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Background = fill, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(10),
+            };
+            face.Resources["ButtonBackgroundPointerOver"] = fill;
+            face.Click += (_, _) =>
+            {
+                if (!add) { Launch(what); return; }
+                SetMode(IslandMode.Closed);
+                host.Settings();
+            };
+            ToolTipService.SetToolTip(face, add ? "Add an address or program in Settings" : what);
+            var cell = new StackPanel { Spacing = 2 };
+            cell.Children.Add(face);
+            var label = Words(name, 9, false, add ? 0.55 : 1);
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            cell.Children.Add(label);
+            Grid.SetColumn(cell, i % 3);
+            Grid.SetRow(cell, i / 3);
+            grid.Children.Add(cell);
+        }
+        list.Children.Add(grid);
+        return list;
+    }
+
+    UIElement Mind()
+    {
+        var list = new StackPanel { Spacing = 6 };
+        list.Children.Add(Words("What’s on your mind?", 12, false, 0.55));
+        var entry = new TextBox
+        {
+            PlaceholderText = "Type and press Return", TextWrapping = TextWrapping.Wrap, FontSize = 13, Height = 52,
+            Background = Parts.White(0.08), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(9),
+        };
+        entry.KeyDown += (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.Enter || entry.Text.Trim().Length == 0) return;
+            var c = CaptureParser.Parse(entry.Text.Trim());
+            host!.Store.Add(c.Kind == CaptureKind.Reminder ? new Item(Kind.Reminder, c.Text, c.At) : new Item(Kind.Note, entry.Text.Trim()));
+            Refresh();
+        };
+        list.Children.Add(entry);
+        if (host!.Store.Items.FirstOrDefault(i => !i.IsBlank) is { } last)
+        {
+            list.Children.Add(Words(last.Title, 12));
+            list.Children.Add(Words(Ago(DateTimeOffset.Now - last.Created), 10, false, 0.55));
+        }
+        return list;
+    }
+
+    static string Ago(TimeSpan t) => t.TotalMinutes < 1 ? $"{Math.Max(0, (int)t.TotalSeconds)} sec" : t.TotalHours < 1 ? $"{(int)t.TotalMinutes} min"
+        : t.TotalDays < 1 ? $"{(int)t.TotalHours} hr" : $"{(int)t.TotalDays} days";
+
+    int focusMinutes = 25;
+
+    UIElement Focus()
+    {
+        var panel = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var tag = new Border
+        {
+            Child = new TextBlock { Text = "Focus", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = Hex(0x8C96FF) },
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(60, 0x6A, 0x74, 0xE0)),
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 3, 14, 4), HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        panel.Children.Add(tag);
+        var running = focusEnds != default;
+        var left = running ? focusEnds - DateTime.UtcNow : TimeSpan.FromMinutes(focusMinutes);
+        var time = Words($"{(int)Math.Max(0, left.TotalMinutes):00}:{Math.Max(0, left.Seconds):00}", 26, true);
+        time.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas");
+        time.HorizontalAlignment = HorizontalAlignment.Center;
+        panel.Children.Add(time);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+        row.Children.Add(Bare("\uE72C", "Reset", 13, () => { focusEnds = default; focusMinutes = 25; Refresh(); }));
+        var go = Small(running ? Parts.Pause : Parts.Play, running ? "Stop" : "Start", () =>
+        {
+            focusEnds = running ? default : DateTime.UtcNow.AddMinutes(focusMinutes);
+            Refresh();
+        });
+        go.Width = go.Height = 36;
+        go.CornerRadius = new CornerRadius(18);
+        go.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x27, 0x2B, 0x4A));
+        row.Children.Add(go);
+        row.Children.Add(Bare("\uE710", "Five more minutes", 13, () =>
+        {
+            if (running) focusEnds = focusEnds.AddMinutes(5);
+            else focusMinutes = Math.Min(120, focusMinutes + 5);
+            Refresh();
+        }));
+        panel.Children.Add(row);
+        return panel;
     }
 
     UIElement TaskTile()

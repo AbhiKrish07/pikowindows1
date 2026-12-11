@@ -125,6 +125,9 @@ sealed partial class IslandWindow
         Fill();
     }
 
+    /// Rebuilding the widgets would lose what is being typed.
+    bool Typing => open.XamlRoot is { } at && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(at) is TextBox;
+
     bool Noticing => mode == IslandMode.Closed && DateTime.UtcNow < noticeUntil;
 
     /// Called once a second.
@@ -145,6 +148,7 @@ sealed partial class IslandWindow
             if (mode == IslandMode.Open) Open(tab);
         }
         else if (mode == IslandMode.Open && tab == IslandTab.Call) Refresh();
+        else if (mode == IslandMode.Open && tab == IslandTab.Home && focusEnds != default && !Typing) Refresh();
         var song = media.Any ? $"{media.Title} · {media.Artist}" : "";
         if (primed && song.Length > 0 && song != lastNoticed && media.Playing) Notice($"♪ {song}");
         lastNoticed = song;
@@ -207,44 +211,12 @@ sealed partial class IslandWindow
         void Pocket() { SetMode(IslandMode.Closed); host.Pocket(); }
         switch (id)
         {
-            case "today":
-                return Listing("Today", store.Items.Where(i => i.Kind == Kind.Reminder && !i.Done && i.Due is { } d && d.LocalDateTime.Date <= DateTime.Today)
-                    .OrderBy(i => i.Due).Select(i => ($"{i.Due!.Value.LocalDateTime:t}  {i.Text}", (Action)Pocket)), "Nothing due today.");
             case "files":
                 return Listing("Files", store.Items.Where(i => i.Kind == Kind.File).Select(i => (i.Text, (Action)(() => Open(IslandTab.Shelf)))), "Drop a file here");
             case "recent":
                 return Listing("Recent saves", store.Items.Select(i => (i.Title, (Action)Pocket)), "Nothing yet");
             case "history":
                 return Listing("Copy history", host.Clips.Clips.Select(c => (c.Text, (Action)(async () => await host.Watcher.Copy(c)))), "Nothing yet");
-            case "note":
-            {
-                var list = Titled("Quick note");
-                var entry = new TextBox { PlaceholderText = "Type and press Enter", FontSize = 12, MinHeight = 30 };
-                entry.KeyDown += (_, e) =>
-                {
-                    if (e.Key != Windows.System.VirtualKey.Enter || entry.Text.Trim().Length == 0) return;
-                    store.Add(new Item(Kind.Note, entry.Text.Trim()));
-                    entry.Text = "";
-                    Notice("Saved");
-                };
-                list.Children.Add(entry);
-                return list;
-            }
-            case "focus":
-            {
-                var list = Titled("Focus");
-                var left = focusEnds == default ? TimeSpan.Zero : focusEnds - DateTime.UtcNow;
-                list.Children.Add(Words(focusEnds == default ? "Ready" : $"{(int)left.TotalMinutes:00}:{Math.Max(0, left.Seconds):00} left", 22, true));
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-                if (focusEnds == default)
-                    foreach (var minutes in new[] { 15, 25, 50 })
-                        row.Children.Add(Chip($"{minutes} min", false, () => { focusEnds = DateTime.UtcNow.AddMinutes(minutes); Refresh(); }));
-                else row.Children.Add(Chip("Stop", false, () => { focusEnds = default; Refresh(); }));
-                list.Children.Add(row);
-                return list;
-            }
-            case "apps":
-                return Listing("Quick access", host.Quick().Select(q => (q, (Action)(() => Launch(q)))), "Add addresses or apps in Settings.");
             case "system":
             {
                 var list = Titled("This PC");

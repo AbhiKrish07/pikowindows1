@@ -14,6 +14,31 @@ public static class Widgets
         ("sound", "Sound"), ("bluetooth", "Bluetooth"), ("cat", "Napping cat"), ("tree", "Cat tree"), ("heart", "Pixel heart"), ("quote", "Daily line"),
     ];
 
+    /// The Mac's standard row.
+    public static readonly string[] Standard = ["music", "tasks", "today", "apps", "note", "focus"];
+
+    /// The Mac's widths in points.
+    public static int Width(string id) => id switch
+    {
+        "music" => 268, "tasks" => 200, "today" => 190, "apps" => 168, "note" => 150, "focus" => 124, "clock" => 120,
+        _ => 170,
+    };
+
+    /// How wide the open island must be to hold these in one row.
+    public static int Total(IReadOnlyList<string> row) => row.Sum(id => Width(id) + 16) + 24 + Math.Max(0, row.Count - 1) * 7;
+
+    /// Widgets wrap to another row when the screen runs out.
+    public static List<List<string>> Rows(IEnumerable<string> ids, double widest)
+    {
+        var rows = new List<List<string>>();
+        foreach (var id in ids)
+        {
+            if (rows.Count > 0 && Total([.. rows[^1], id]) <= widest) rows[^1].Add(id);
+            else rows.Add([id]);
+        }
+        return rows;
+    }
+
     /// The days of a month as calendar cells, Monday first; 0 is an empty cell.
     public static List<int> Month(int year, int month)
     {

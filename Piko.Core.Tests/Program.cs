@@ -814,6 +814,16 @@ Test("a translation needs one line for each line", () =>
     True(Translate.Parse("no list", 1) is null);
 });
 
+Test("island widgets keep the Mac's widths and wrap", () =>
+{
+    Equal(1255, Widgets.Total(Widgets.Standard));
+    Equal(1, Widgets.Rows(Widgets.Standard, 1400).Count);
+    var two = Widgets.Rows(Widgets.Standard, 984);
+    Equal(2, two.Count);
+    Equal(6, two.Sum(r => r.Count));
+    Equal(1, Widgets.Rows(["music"], 10).Count);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {
