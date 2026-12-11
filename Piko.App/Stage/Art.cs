@@ -19,6 +19,8 @@ sealed class Art
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SystemParametersInfoW(uint action, uint size, StringBuilder text, uint flags);
 
     public CanvasBitmap? Cover, Wallpaper;
+    /// A chosen picture to use in place of the wallpaper.
+    public string Picture = "";
     /// A small, heavily blurred copy of the cover.
     public CanvasRenderTarget? Soft;
     public Color Glow, Second, Card;
@@ -32,8 +34,11 @@ sealed class Art
         Cover = null;
         Soft = null;
         var path = new StringBuilder(520);
-        if (Wallpaper is null && SystemParametersInfoW(0x0073, (uint)path.Capacity, path, 0) && File.Exists(path.ToString()))
-            Wallpaper = await CanvasBitmap.LoadAsync(device, path.ToString());
+        if (Wallpaper is null)
+        {
+            var file = File.Exists(Picture) ? Picture : SystemParametersInfoW(0x0073, (uint)path.Capacity, path, 0) ? path.ToString() : "";
+            if (File.Exists(file)) Wallpaper = await CanvasBitmap.LoadAsync(device, file);
+        }
         if (media.CoverBytes is not { } bytes) return;
         using var stream = new MemoryStream(bytes);
         var cover = await CanvasBitmap.LoadAsync(device, stream.AsRandomAccessStream());

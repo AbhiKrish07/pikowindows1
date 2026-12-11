@@ -94,6 +94,29 @@ sealed class SettingsWindow : Window
         Slide("Thickness", ambient.LightWidth, 2, 16, v => { ambient.LightWidth = v; ambient.Save(); });
         Slide("Movement", ambient.LightSpeed, 0, 3, v => { ambient.LightSpeed = v; ambient.Save(); });
 
+        Head("Lyrics");
+        Switch("Lyrics on the desktop", ambient.DesktopLyrics, v => { ambient.DesktopLyrics = v; ambient.Save(); applied(); });
+        var offset = new Slider { Header = "Timing (seconds earlier or later)", Minimum = -5, Maximum = 5, StepFrequency = 0.25, Value = ambient.LyricOffset };
+        offset.ValueChanged += (_, e) => { ambient.LyricOffset = e.NewValue; ambient.Save(); };
+        panel.Children.Add(offset);
+        var behind = new ComboBox { Header = "Behind ambient mode", MinWidth = 200 };
+        foreach (var name in new[] { "My wallpaper", "My picture", "Album art" }) behind.Items.Add(name);
+        behind.SelectedIndex = (int)ambient.Backdrop;
+        behind.SelectionChanged += (_, _) => { ambient.Backdrop = (Behind)behind.SelectedIndex; ambient.Save(); };
+        panel.Children.Add(behind);
+        var choose = new Button { Content = "Choose my picture…" };
+        choose.Click += async (_, _) =>
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            foreach (var kind in new[] { ".jpg", ".jpeg", ".png", ".bmp" }) picker.FileTypeFilter.Add(kind);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            if (await picker.PickSingleFileAsync() is not { } file) return;
+            ambient.PicturePath = file.Path;
+            ambient.Save();
+            behind.SelectedIndex = (int)Behind.Picture;
+        };
+        panel.Children.Add(choose);
+
         Head("Claude Code");
         var claude = new Button();
         void Label() => claude.Content = claudeConnected() ? "Disconnect" : "Connect approvals";

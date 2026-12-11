@@ -19,6 +19,7 @@ sealed class Layered : IDisposable
     static extern nint CreateWindowExW(int ex, string kind, string name, int style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint data);
     [DllImport("user32.dll")] static extern bool DestroyWindow(nint w);
     [DllImport("user32.dll")] static extern bool ShowWindow(nint w, int how);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(nint w, nint after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] static extern nint GetDC(nint w);
     [DllImport("user32.dll")] static extern int ReleaseDC(nint w, nint dc);
     [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(nint w, nint screen, ref Point at, ref Extent size, nint source, ref Point from, int key, ref Blend blend, int flags);
@@ -38,13 +39,13 @@ sealed class Layered : IDisposable
     readonly nint dc, bitmap, bits;
 
     /// `width` and `height` are in pixels.
-    public Layered(string kind, bool clicksPass, int x, int y, int width, int height)
+    public Layered(string kind, bool clicksPass, int x, int y, int width, int height, bool onDesktop = false)
     {
         Scale = GetDpiForSystem() / 96f;
         At = new() { X = x, Y = y };
         size = new() { Width = width, Height = height };
         // Layered, no taskbar entry, topmost, never focused.
-        var style = 0x00080000 | 0x80 | 0x8 | 0x08000000 | (clicksPass ? 0x20 : 0);
+        var style = 0x00080000 | 0x80 | (onDesktop ? 0 : 0x8) | 0x08000000 | (clicksPass ? 0x20 : 0);
         Window = CreateWindowExW(style, kind, "Piko", unchecked((int)0x80000000), x, y, width, height, 0, 0, 0, 0);
         var screen = GetDC(0);
         dc = CreateCompatibleDC(screen);
@@ -54,6 +55,8 @@ sealed class Layered : IDisposable
         ReleaseDC(0, screen);
         Target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), width / Scale, height / Scale, 96 * Scale);
         ShowWindow(Window, 8);
+        // Under every other window, over the wallpaper.
+        if (onDesktop) SetWindowPos(Window, 1, 0, 0, 0, 0, 0x0013);
     }
 
     public void Present(double opacity = 1)

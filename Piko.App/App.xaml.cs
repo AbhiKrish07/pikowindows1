@@ -32,6 +32,7 @@ public partial class App : Application
     ClipHistory clips = null!;
     ClipWatcher watcher = null!;
     PetWindow? pet;
+    DesktopLyrics? desktop;
     SettingsWindow? preferences;
     DispatcherQueueTimer? agentTimer;
     int agentTicks;
@@ -317,6 +318,12 @@ public partial class App : Application
             pet?.Dispose();
             pet = null;
         }
+        if (ambientSettings.DesktopLyrics && desktop is null) desktop = new DesktopLyrics(DispatcherQueue.GetForCurrentThread(), media, ambientSettings);
+        else if (!ambientSettings.DesktopLyrics)
+        {
+            desktop?.Dispose();
+            desktop = null;
+        }
     }
 
     void ShowSettings()
@@ -496,6 +503,7 @@ public partial class App : Application
         ambient?.Close();
         preferences?.Close();
         pet?.Dispose();
+        desktop?.Dispose();
         island?.Close();
         wisp?.Close();
         Sync();

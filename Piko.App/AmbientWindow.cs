@@ -12,6 +12,8 @@ using Windows.System;
 
 namespace Piko.App;
 
+enum Behind { Wallpaper, Picture, Cover }
+
 /// What ambient mode remembers, with the Mac's defaults.
 sealed class AmbientSettings
 {
@@ -20,6 +22,11 @@ sealed class AmbientSettings
     public LightColour Light { get; set; } = LightColour.Song;
     public double LightWidth { get; set; } = 6;
     public double LightSpeed { get; set; } = 1;
+    /// Seconds the lyrics run ahead (+) or behind (-).
+    public double LyricOffset { get; set; }
+    public Behind Backdrop { get; set; } = Behind.Wallpaper;
+    public string PicturePath { get; set; } = "";
+    public bool DesktopLyrics { get; set; }
     string file = "";
 
     public static AmbientSettings Load(string folder)
@@ -70,6 +77,7 @@ sealed class AmbientWindow : Window
         this.media = media;
         this.settings = settings;
         Title = "Piko ambient";
+        if (settings.Backdrop == Behind.Picture) art.Picture = settings.PicturePath;
         root.Children.Add(canvas);
         canvas.Draw += Paint;
 
@@ -90,6 +98,8 @@ sealed class AmbientWindow : Window
         root.Children.Add(note);
 
         var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(52) };
+        top.Children.Add(Parts.Round("\uE74A", "Lyrics earlier", 12, () => Shift(0.25)));
+        top.Children.Add(Parts.Round("\uE74B", "Lyrics later", 12, () => Shift(-0.25)));
         top.Children.Add(LightMenu());
         top.Children.Add(Parts.Round(Parts.Close, "Close ambient mode", 13, () => { Close(); return Task.CompletedTask; }));
         root.Children.Add(top);
@@ -160,6 +170,15 @@ sealed class AmbientWindow : Window
         LyricStyle.Cinema or LyricStyle.Bloom or LyricStyle.Tide or LyricStyle.Stars or LyricStyle.Wall => 24,
         _ => 15,
     };
+
+    Task Shift(double by)
+    {
+        settings.LyricOffset = Math.Clamp(settings.LyricOffset + by, -5, 5);
+        settings.Save();
+        Clear();
+        Frame();
+        return Task.CompletedTask;
+    }
 
     StackPanel Transport(double size)
     {
@@ -233,8 +252,10 @@ sealed class AmbientWindow : Window
         };
         if (shade is { } dim)
         {
-            if (art.Wallpaper is { } wallpaper) Draw.Fill(s, wallpaper, new(0, 0, w, h));
-            s.FillRectangle(0, 0, (float)w, (float)h, Draw.Black(dim * 0.5));
+            // Album art is shown as it is, only shaded enough to read over.
+            var album = settings.Backdrop == Behind.Cover ? art.Cover : null;
+            if ((album ?? art.Wallpaper) is { } picture) Draw.Fill(s, picture, new(0, 0, w, h));
+            s.FillRectangle(0, 0, (float)w, (float)h, Draw.Black(album is null ? dim * 0.5 : Math.Min(dim, 0.32)));
         }
         var m = new Moment(art, media.Lyrics.Song, lyricTime, ears.Beat(media.Lyrics.Song.Pulse(lyricTime)), w, h, media.Title, media.Artist, media.Duration, media.Playing);
         switch (style)
@@ -272,7 +293,7 @@ sealed class AmbientWindow : Window
     {
         double width = root.ActualWidth, height = root.ActualHeight;
         if (width <= 0) return;
-        lyricTime = media.Elapsed;
+        lyricTime = media.Elapsed + settings.LyricOffset;
         LoadArt();
         canvas.Invalidate();
 
@@ -312,7 +333,7 @@ sealed class AmbientWindow : Window
         Canvas.SetLeft(verses, x + side + gap);
         Canvas.SetTop(verses, (height - height * 0.62) / 2 + height * 0.06);
         if (!synced || song.Lines.Count == 0) return;
-        var current = song.Line(media.Elapsed) ?? 0;
+        var current = song.Line(lyricTime) ?? 0;
         if (current == now) return;
         now = current;
         Verses(column, height, Math.Min(width / 34, 44));
