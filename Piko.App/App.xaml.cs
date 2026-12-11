@@ -331,6 +331,7 @@ public partial class App : Application
     /// Shows or hides the pet and the island as the settings say.
     void Apply()
     {
+        if (island is not null) island.Pill = settings.Pill;
         if (settings.ShowIsland) island?.AppWindow.Show(false);
         else island?.AppWindow.Hide();
         if (settings.ShowPet && pet is null)
@@ -439,6 +440,9 @@ public partial class App : Application
             settings.Widgets = ["today", "note", "focus", "system", "month", "analog"];
             island.Open(IslandTab.Home);
             await Hold("island-widgets");
+            settings.Widgets = ["sound", "bluetooth", "cat", "tree", "heart", "quote"];
+            island.Open(IslandTab.Home);
+            await Hold("island-widgets-more");
             island.SetMode(IslandMode.Closed);
             store.Add(new Item(Kind.Note, "Lantern night\n## To bring\n☐ matches\n☑ string\n• two **big** lanterns and *one* small\n> weather permitting"));
             ShowNotes(false);

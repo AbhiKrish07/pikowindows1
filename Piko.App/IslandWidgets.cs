@@ -293,9 +293,75 @@ sealed partial class IslandWindow
                     });
                 return face;
             }
+            case "sound":
+            {
+                var list = Titled("Sound");
+                foreach (var (name, level, set) in Mixer.Read())
+                {
+                    var slider = new Slider { Minimum = 0, Maximum = 100, Value = level * 100, MinHeight = 22, Header = Words(name, 10, false, 0.6) };
+                    slider.ValueChanged += (_, e) => set((float)(e.NewValue / 100));
+                    list.Children.Add(slider);
+                }
+                if (list.Children.Count == 1) list.Children.Add(Words("No speakers found.", 11, false, 0.55));
+                return new ScrollViewer { Content = list };
+            }
+            case "bluetooth":
+            {
+                var list = Titled("Bluetooth");
+                var names = Words("Looking…", 12);
+                names.TextWrapping = TextWrapping.Wrap;
+                list.Children.Add(names);
+                Bluetooth(names);
+                return list;
+            }
+            case "cat" or "tree" or "heart":
+            {
+                var (rows, colours) = Widgets.Pictures[id];
+                var width = rows.Max(r => r.Length);
+                var pixel = Math.Floor(130.0 / Math.Max(width, rows.Length));
+                var picture = new Canvas { Width = width * pixel, Height = rows.Length * pixel, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                for (var y = 0; y < rows.Length; y++)
+                    for (var x = 0; x < rows[y].Length; x++)
+                    {
+                        if (!colours.TryGetValue(rows[y][x], out var hex)) continue;
+                        var dot = new Microsoft.UI.Xaml.Shapes.Rectangle
+                        {
+                            Width = pixel, Height = pixel,
+                            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(255, (byte)(hex >> 16), (byte)(hex >> 8), (byte)hex)),
+                        };
+                        Canvas.SetLeft(dot, x * pixel);
+                        Canvas.SetTop(dot, y * pixel);
+                        picture.Children.Add(dot);
+                    }
+                return picture;
+            }
+            case "quote":
+            {
+                var line = Words(Widgets.Line(DateTime.Today), 16, true);
+                line.TextWrapping = TextWrapping.Wrap;
+                line.VerticalAlignment = VerticalAlignment.Center;
+                return line;
+            }
             default:
                 return null;
         }
+    }
+
+    static async void Bluetooth(TextBlock into)
+    {
+        try
+        {
+            var found = new List<string>();
+            foreach (var selector in new[]
+            {
+                Windows.Devices.Bluetooth.BluetoothDevice.GetDeviceSelectorFromConnectionStatus(Windows.Devices.Bluetooth.BluetoothConnectionStatus.Connected),
+                Windows.Devices.Bluetooth.BluetoothLEDevice.GetDeviceSelectorFromConnectionStatus(Windows.Devices.Bluetooth.BluetoothConnectionStatus.Connected),
+            })
+                foreach (var device in await Windows.Devices.Enumeration.DeviceInformation.FindAllAsync(selector))
+                    found.Add(device.Name);
+            into.Text = found.Count == 0 ? "Nothing connected." : string.Join('\n', found.Distinct().Take(6));
+        }
+        catch (Exception) { into.Text = "Bluetooth isn't available."; }
     }
 
     async void LoadWeather(string city)

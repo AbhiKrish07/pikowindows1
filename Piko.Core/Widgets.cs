@@ -11,6 +11,7 @@ public static class Widgets
         ("music", "Music"), ("tasks", "Tasks"), ("clock", "Clock"), ("today", "Today"), ("note", "Quick note"), ("focus", "Focus timer"),
         ("files", "Files"), ("recent", "Recent saves"), ("history", "Copy history"), ("apps", "Quick access"), ("system", "This PC"),
         ("weather", "Weather"), ("month", "Month"), ("analog", "Analog clock"),
+        ("sound", "Sound"), ("bluetooth", "Bluetooth"), ("cat", "Napping cat"), ("tree", "Cat tree"), ("heart", "Pixel heart"), ("quote", "Daily line"),
     ];
 
     /// The days of a month as calendar cells, Monday first; 0 is an empty cell.
@@ -33,6 +34,26 @@ public static class Widgets
             _ => char.ToUpperInvariant(name[0]) + name[1..],
         };
     }
+
+    static readonly string[] Lines =
+    [
+        "Small steps still count.", "Start with the easy one.", "Water, then work.", "Done is a good place to stop.",
+        "One thing at a time.", "Your future self says thanks.", "Rest is part of the plan.", "Look out of a window for a minute.",
+    ];
+
+    /// The same line all day.
+    public static string Line(DateTime day) => Lines[day.Date.Ticks / TimeSpan.TicksPerDay % Lines.Length];
+
+    /// The Mac's pixel pictures: one character per pixel.
+    public static readonly Dictionary<string, (string[] Rows, Dictionary<char, uint> Colours)> Pictures = new()
+    {
+        ["tree"] = (["......yy......", ".....yyyy.....", "......gg......", ".....gggg.....", "....gwgwgg....", "...gggggggg...", "....oo..oo....", "...gofgfogg...", "..gggfnnfggg..", ".gggggccgggrg.", "...ggffffggg..", "..ggrggggggbg.", ".gggggccccgggg", "......bbbb....", "......bbbb....", "....dddddddd.."],
+            new() { ['y'] = 0xFFD60A, ['g'] = 0x2FA84F, ['w'] = 0xFFFFFF, ['o'] = 0xE9E1D0, ['f'] = 0xCFC8BA, ['n'] = 0xE58E8E, ['c'] = 0xF4F0E6, ['r'] = 0xFF453A, ['b'] = 0x8B5A2B, ['d'] = 0x555555 }),
+        ["cat"] = (["................", "................", "................", "......zz........", ".......z........", "......zz........", "................", "...oo...oo......", "..offfooffo.....", "..ofkfffkfoo....", ".ooffffnffffoo..", "gooffffffffffogg", "ggoofffffffffoog", "gggoooooooooogg.", "gggggggggggggggg", "dgggggggggggggdg"],
+            new() { ['o'] = 0xE8B26A, ['f'] = 0xFAD9A1, ['k'] = 0x3A2A1E, ['n'] = 0xE58E8E, ['g'] = 0x2E7D32, ['d'] = 0x1B5E20, ['z'] = 0xFFFFFF }),
+        ["heart"] = (["..rr..rr..", ".rrrrrrrr.", "rrwwrrrrrr", "rrwrrrrrrr", "rrrrrrrrrr", ".rrrrrrrr.", "..rrrrrr..", "...rrrr...", "....rr...."],
+            new() { ['r'] = 0xFF453A, ['w'] = 0xFFB3AE }),
+    };
 
     static string Describe(int code) => code switch
     {

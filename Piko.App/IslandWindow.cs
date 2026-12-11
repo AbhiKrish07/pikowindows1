@@ -151,13 +151,26 @@ sealed partial class IslandWindow : Window
         return ((GetSystemMetrics(0) - width) / 2, width, (int)(h * Scale));
     }
 
+    bool pill;
+    public bool Pill
+    {
+        get => pill;
+        set
+        {
+            if (pill == value) return;
+            pill = value;
+            Place();
+        }
+    }
+
     void Place()
     {
         var (x, width, height) = Frame();
-        SetWindowPos(handle, -1, x, 0, width, height, 0x0010 | 0x0040); // keep focus where it is, show
-        var radius = (int)(Shape.Radius * Scale);
+        var drop = Pill ? (int)(7 * Scale) : 0;
+        SetWindowPos(handle, -1, x, drop, width, height, 0x0010 | 0x0040); // keep focus where it is, show
+        var radius = (int)((Pill && mode == IslandMode.Closed ? Shape.Height / 2 : Shape.Radius) * Scale);
         // The region starts above the window, so only the bottom corners are round. Windows owns it afterwards.
-        SetWindowRgn(handle, CreateRoundRectRgn(0, -radius * 2, width + 1, height + 1, radius * 2, radius * 2), true);
+        SetWindowRgn(handle, CreateRoundRectRgn(0, Pill ? 0 : -radius * 2, width + 1, height + 1, radius * 2, radius * 2), true);
         peek.Visibility = mode == IslandMode.Peek ? Visibility.Visible : Visibility.Collapsed;
         card.Visibility = glow.Visibility = mode == IslandMode.Ask ? Visibility.Visible : Visibility.Collapsed;
         open.Visibility = mode == IslandMode.Open ? Visibility.Visible : Visibility.Collapsed;
