@@ -7,7 +7,7 @@ using Piko.Core;
 namespace Piko.App;
 
 /// What the workspace's header buttons do, given by the app.
-sealed record PocketActions(Action Ambient, Action Settings, Action Wisp, Action<int> Theme, string Notes);
+sealed record PocketActions(Action Ambient, Action Settings, Action Wisp, Action<int> Theme, string Notes, Func<List<(string Title, string Detail)>> Routines, Func<List<(string Title, string Detail)>> Did);
 
 /// The pocket. Port of the Mac's StudioWorkspace (Studio.swift): pages in the middle, everything else one
 /// click away in the sidebar. Every theme shares the layout; only the paint differs.
@@ -205,6 +205,12 @@ sealed class NotesWindow : Window
                 foreach (var page in notes.Where(i => i.Folder == folder).Take(8)) Row(page.Title, "", open == page.Id, () => Select(page.Id), 0, 22);
         }
 
+        Header("Wisp");
+        Row("Ask Wisp", "\uE8BD", false, actions.Wisp);
+        Row("About you", "\uE77B", At(PocketView.Kind, Kind.Memory.ToString()), () => Go(PocketView.Kind, Kind.Memory.ToString()));
+        Row("Routines", "\uE823", At(PocketView.Routines), () => Go(PocketView.Routines), actions.Routines().Count);
+        Row("What Wisp did", "\uE81C", At(PocketView.Did), () => Go(PocketView.Did));
+
         Header("Collected");
         foreach (var kind in new[] { Kind.Link, Kind.File, Kind.Memory, Kind.Reminder })
             Row(Plural(kind), Glyph(kind), At(PocketView.Kind, kind.ToString()), () => Go(PocketView.Kind, kind.ToString()),
@@ -225,6 +231,8 @@ sealed class NotesWindow : Window
         PocketView.Tasks => "Tasks",
         PocketView.Today => "Due today",
         PocketView.Trash => "Trash",
+        PocketView.Routines => "Routines",
+        PocketView.Did => "What Wisp did",
         PocketView.Kind => Plural(Enum.Parse<Kind>(argument)),
         _ => argument,
     };
@@ -345,6 +353,21 @@ sealed class NotesWindow : Window
         body.Children.Add(head);
 
         if (!searching && view == PocketView.Tasks) TaskRows(body);
+        else if (!searching && view is PocketView.Routines or PocketView.Did)
+        {
+            var rows = view == PocketView.Routines ? actions.Routines() : actions.Did();
+            if (rows.Count == 0) body.Children.Add(Empty(view == PocketView.Routines ? "Ask Wisp: “every weekday at 9, tell me what's due”." : "Everything Wisp does for you is listed here, kept on this PC only."));
+            foreach (var (what, detail) in rows)
+            {
+                var line = new StackPanel { Margin = new Thickness(10, 6, 10, 6) };
+                var head2 = Doodle.Text(what, 13.5);
+                var small = Doodle.Text(detail, 11.5, soft: true);
+                head2.TextWrapping = small.TextWrapping = TextWrapping.Wrap;
+                line.Children.Add(head2);
+                line.Children.Add(small);
+                body.Children.Add(line);
+            }
+        }
         else
         {
             var items = searching ? store.Search(search.Text) : PocketViews.Items(store, view, argument, DateTimeOffset.Now);
@@ -358,7 +381,7 @@ sealed class NotesWindow : Window
             }
         }
         Put(content, new ScrollViewer { Content = body }, 1);
-        if (!searching && view is PocketView.Tasks or PocketView.Trash) return;
+        if (!searching && view is PocketView.Tasks or PocketView.Trash or PocketView.Routines or PocketView.Did) return;
         Put(content, Composer(), 2);
     }
 

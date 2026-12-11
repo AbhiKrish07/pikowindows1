@@ -1,6 +1,6 @@
 namespace Piko.Core;
 
-public enum PocketView { All, Tasks, Today, Kind, Folder, Tag, Trash }
+public enum PocketView { All, Tasks, Today, Kind, Folder, Tag, Trash, Routines, Did }
 
 /// What each of the workspace's screens lists. Port of Studio.swift's `found` and `groups`.
 public static class PocketViews

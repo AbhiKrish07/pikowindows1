@@ -151,6 +151,11 @@ public partial class App : Application
                 ("Ambient Mode", ShowAmbient),
                 ("Ask Wisp…\tCtrl+Alt+Space", ShowWisp),
                 ("New note\tCtrl+Alt+O", () => ShowNotes(true)),
+                ("Circle to Ask\tCtrl+Alt+C", CircleToAsk),
+                ("Play or pause", () => media.Toggle()),
+                ("Next track", () => media.Next()),
+                ("Previous track", () => media.Previous()),
+                ("Send feedback…", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/AbhiKrish07/pikowindows1/issues") { UseShellExecute = true })),
                 (ClaudeTitle, ToggleClaude),
                 ("Settings…", ShowSettings),
                 ("Check for updates", CheckForUpdates),
@@ -682,7 +687,9 @@ public partial class App : Application
         if (notes is null)
         {
             notes = new NotesWindow(store, vault, new PocketActions(ShowAmbient, ShowSettings, ShowWisp,
-                index => { settings.Theme = Doodle.Theme = index; settings.Save(); }, Path.GetDirectoryName(vault.Attachments)!));
+                index => { settings.Theme = Doodle.Theme = index; settings.Save(); }, Path.GetDirectoryName(vault.Attachments)!,
+                () => routines.All().Select(r => ($"{r.Name} · {r.Hour:00}:{r.Minute:00}", r.Prompt)).ToList(),
+                () => new ActionLog(data).All().Select(a => ((a.Ok ? "" : "Failed: ") + a.What, $"{a.Time.LocalDateTime:g} · {a.Detail}")).ToList()));
             notes.Closed += (_, _) => { notes = null; store.PruneEmptyNotes(); Sync(); };
         }
         if (fresh) notes.NewPage();
