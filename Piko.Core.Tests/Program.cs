@@ -741,6 +741,40 @@ Test("page marks hide except where you type", () =>
     Equal("## ", Out(text.IndexOf("bold")));
 });
 
+Test("streak, listening history and table sorting", () =>
+{
+    var day = new DateTime(2026, 12, 11);
+    var s = new Streak("", 0).Finished(day.AddDays(-1)).Finished(day).Finished(day);
+    Equal(2, s.Count);
+    Equal(2, s.Current(day.AddDays(1)));
+    Equal(0, s.Current(day.AddDays(2)));
+    Equal(1, s.Finished(day.AddDays(5)).Count);
+    var folder = Directory.CreateTempSubdirectory().FullName;
+    var history = new PlayHistory(folder);
+    history.Add("A", "x", day.AddDays(-1));
+    history.Add("B", "y", day);
+    history.Add("B", "y", day);
+    Equal(1, new PlayHistory(folder).Today(day).Count);
+    history.Clear();
+    Equal(0, new PlayHistory(folder).Today(day).Count);
+    List<List<string>> rows = [["n"], ["10"], ["9"], ["apple"]];
+    Tables.Sort(rows, 0);
+    Equal("n,9,10,apple", string.Join(',', rows.Select(r => r[0])));
+});
+
+Test("your own agents and the evening digest", () =>
+{
+    var folder = Directory.CreateTempSubdirectory().FullName;
+    Coders.SaveAdded(folder, [new Coder("mine", "Mine", "-p", "anything", "mine-cli")]);
+    Equal("mine-cli", Coders.Added(folder)[0].Program);
+    var routines = new Routines(folder);
+    routines.SetDigest(true);
+    routines.SetDigest(true);
+    Equal(1, routines.All().Count);
+    routines.SetDigest(false);
+    True(!routines.HasDigest);
+});
+
 Test("widget helpers", () =>
 {
     Equal("Zoom", Widgets.CallApp(@"C:#Program Files#Zoom#bin#Zoom.exe"));

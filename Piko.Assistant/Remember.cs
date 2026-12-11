@@ -60,6 +60,19 @@ public sealed class Routines(string folder)
 
     void Save(List<Routine> list) => File.WriteAllText(file, JsonSerializer.Serialize(list));
 
+    public const string Digest = "Evening digest";
+
+    public bool HasDigest => All().Any(r => r.Name == Digest);
+
+    /// Mail and calendar, summed up each evening into a note. Off unless switched on.
+    public void SetDigest(bool on)
+    {
+        var list = All();
+        list.RemoveAll(r => r.Name == Digest);
+        if (on) list.Add(new Routine { Name = Digest, Hour = 21, Prompt = "Look at my calendar for today and tomorrow, my recent mail and my open tasks. Save a short note called Evening digest with what matters. Do not send or change anything else." });
+        Save(list);
+    }
+
     public static List<int> ParseDays(string text)
     {
         var t = text.ToLowerInvariant();

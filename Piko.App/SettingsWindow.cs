@@ -63,6 +63,11 @@ sealed class AppSettings
     public void Save() => File.WriteAllText(file, JsonSerializer.Serialize(this));
 }
 
+/// What the settings window asks the rest of the app to do.
+sealed record SettingsActions(Action<PetState> Mood, Func<int> Streak, Action HearIt, Action ClearActions, Action ForgetAll,
+    Func<string, Task> Export, Action Welcome, Action DeleteAll, Action ClearPlayed, Action StartSaver, Func<bool> Digest, Action<bool> SetDigest,
+    Func<List<Piko.Assistant.Coder>> Agents, Action<List<Piko.Assistant.Coder>> SaveAgents);
+
 /// Only settings that do something.
 sealed class SettingsWindow : Window
 {
@@ -83,7 +88,7 @@ sealed class SettingsWindow : Window
         }
     }
 
-    public SettingsWindow(AppSettings app, AmbientSettings ambient, Action applied, Func<bool> claudeConnected, Action toggleClaude)
+    public SettingsWindow(AppSettings app, AmbientSettings ambient, Action applied, Func<bool> claudeConnected, Action toggleClaude, SettingsActions act)
     {
         Title = "Piko settings";
         // Sections down the side, one shown at a time.
@@ -129,12 +134,36 @@ sealed class SettingsWindow : Window
         character.SelectedIndex = Math.Clamp(app.Persona, 0, Persona.All.Length - 1);
         character.SelectionChanged += (_, _) => { app.Persona = character.SelectedIndex; app.Save(); applied(); };
         panel.Children.Add(character);
+        Button Press(string title, Action run)
+        {
+            var button = new Button { Content = title };
+            button.Click += (_, _) => run();
+            panel.Children.Add(button);
+            return button;
+        }
+        async void Sure(string title, string detail, string yes, Action run)
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot, Title = title, Content = detail, PrimaryButtonText = yes, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary) run();
+        }
+        Press("Hear it", act.HearIt);
+        Press("Clear what Wisp did", () => Sure("Clear the list of what Wisp did?", "This cannot be undone.", "Clear", act.ClearActions));
+        Press("Forget everything", () => Sure("Forget everything Wisp remembers about you?", "The memories move to the pocket's trash.", "Forget", act.ForgetAll));
+        Switch("Evening digest at 9 pm: sends calendar, recent mail and tasks to your AI service", act.Digest(), act.SetDigest);
         Switch("A little Wisp stays beside the mouse", app.WispBeside, v => { app.WispBeside = v; app.Save(); applied(); });
         Switch("Lite mode: no pet, desktop lyrics, listening or offers", app.Lite, v => { app.Lite = v; app.Save(); applied(); });
         Switch("Wisp answers out loud", app.Speaks, v => { app.Speaks = v; app.Save(); applied(); });
         Switch("Talk by holding Ctrl+Alt", app.TalkOnCtrlAlt, v => { app.TalkOnCtrlAlt = v; app.Save(); applied(); });
         Switch("Hands-free: say “Hey Wisp” (keeps the microphone listening)", app.HandsFree, v => { app.HandsFree = v; app.Save(); applied(); });
         Switch("Offer help when I copy an error or a long text", app.OfferHelp, v => { app.OfferHelp = v; app.Save(); applied(); });
+
+        Head("Pet");
+        panel.Children.Add(new TextBlock { Text = act.Streak() == 1 ? "Task streak: 1 day" : $"Task streak: {act.Streak()} days" });
+        panel.Children.Add(new TextBlock { Text = "Try a mood" });
+        foreach (var mood in Enum.GetValues<PetState>()) Press(mood.ToString(), () => act.Mood(mood));
 
         Head("On screen");
         Switch("Wisp on the desktop", app.ShowPet, v => { app.ShowPet = v; app.Save(); applied(); });
@@ -154,6 +183,9 @@ sealed class SettingsWindow : Window
         saver.SelectedIndex = Math.Max(0, Array.IndexOf(waits, app.SaverMinutes));
         saver.SelectionChanged += (_, _) => { app.SaverMinutes = waits[saver.SelectedIndex]; app.Save(); };
         panel.Children.Add(saver);
+
+        Switch("Keep the screen on while it shows", ambient.KeepAwake, v => { ambient.KeepAwake = v; ambient.Save(); });
+        Press("Start now", act.StartSaver);
 
         Head("Screen edge light");
         Switch("Edge light", ambient.EdgeLight, v => { ambient.EdgeLight = v; ambient.Save(); });
@@ -243,6 +275,56 @@ sealed class SettingsWindow : Window
         panel.Children.Add(blur);
         Switch("Desktop lyrics on every screen (applies when switched on again)", ambient.AllScreens, v => { ambient.AllScreens = v; ambient.Save(); applied(); });
         Switch("Wisp sings along above the pet", ambient.SingAlong, v => { ambient.SingAlong = v; ambient.Save(); });
+
+        Press("Clear listening history", () => Sure("Clear listening history?", "This cannot be undone.", "Clear", act.ClearPlayed));
+
+        Head("Agents");
+        var agents = act.Agents();
+        var list = new StackPanel { Spacing = 6 };
+        void Listed()
+        {
+            list.Children.Clear();
+            foreach (var agent in agents.ToList())
+            {
+                var remove = new Button { Content = $"Remove {agent.Name}" };
+                remove.Click += (_, _) => { agents.Remove(agent); act.SaveAgents(agents); Listed(); };
+                list.Children.Add(remove);
+            }
+        }
+        Listed();
+        panel.Children.Add(new TextBlock { Text = "Add your own coding agent. It gets the task on standard input and runs only after you allow the plan.", TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(list);
+        TextBox Ask(string header)
+        {
+            var box = new TextBox { Header = header };
+            panel.Children.Add(box);
+            return box;
+        }
+        var called = Ask("Name");
+        var program = Ask("Program (name on PATH, or full path)");
+        var arguments = Ask("Arguments");
+        var good = Ask("What is it good at?");
+        Press("Add agent", () =>
+        {
+            if (called.Text.Trim().Length == 0 || program.Text.Trim().Length == 0) return;
+            var id = "own-" + (agents.Count + 1) + "-" + new string(called.Text.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+            agents.Add(new(id, called.Text.Trim(), arguments.Text.Trim(), good.Text.Trim(), program.Text.Trim()));
+            act.SaveAgents(agents);
+            called.Text = program.Text = arguments.Text = good.Text = "";
+            Listed();
+        });
+
+        Head("Your data");
+        Press("Export as Markdown and JSON…", async () =>
+        {
+            var picker = new Windows.Storage.Pickers.FolderPicker();
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            if (await picker.PickSingleFolderAsync() is { } folder) await act.Export(folder.Path);
+        });
+        Press("Show the welcome tour", act.Welcome);
+        Press("Delete all data…", () => Sure("Delete all your pages, tasks and reminders?",
+            "This also empties the trash and removes the copies in Documents\\Piko Notes. It cannot be undone.", "Delete everything", act.DeleteAll));
 
         Head("Claude Code");
         var claude = new Button();

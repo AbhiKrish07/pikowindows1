@@ -112,6 +112,15 @@ sealed class WispWindow : Window, IConfirm
         top.Children.Add(key);
         top.Children.Add(save);
         top.Children.Add(mic);
+        var fresh = new Button { Content = "New chat" };
+        fresh.Click += (_, _) =>
+        {
+            if (running is not null) return;
+            agent = null;
+            chat.Text = "";
+            Describe();
+        };
+        top.Children.Add(fresh);
         var apps = new Button { Content = "Connect apps…" };
         apps.Click += async (_, _) => await ConnectApps();
         top.Children.Add(apps);

@@ -155,7 +155,9 @@ public partial class App : Application
                 ("Play or pause", () => media.Toggle()),
                 ("Next track", () => media.Next()),
                 ("Previous track", () => media.Previous()),
-                ("Send feedback…", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/AbhiKrish07/pikowindows1/issues") { UseShellExecute = true })),
+                ("Save Lyric Card", SaveLyricCard),
+                ("Snooze last reminder 10 min", Snooze),
+                ("Send feedback…", () => new FeedbackWindow(() => string.Join("\r\n", new ActionLog(data).All().Take(20).Select(a => a.What))).Show()),
                 (ClaudeTitle, ToggleClaude),
                 ("Settings…", ShowSettings),
                 ("Check for updates", CheckForUpdates),
@@ -175,6 +177,8 @@ public partial class App : Application
             var queue = DispatcherQueue.GetForCurrentThread();
             ambientSettings = AmbientSettings.Load(data);
             routines = new Routines(data);
+            played = new PlayHistory(data);
+            Coders.Extra = Coders.Added(data);
             browser = new Browser(data);
             var firstRun = !File.Exists(Path.Combine(data, "windows-settings.json"));
             settings = AppSettings.Load(data);
@@ -208,7 +212,7 @@ public partial class App : Application
 
             timer = queue.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(5);
-            timer.Tick += (_, _) => { Sync(); Remind(); Saver(); Scheduled(); };
+            timer.Tick += (_, _) => { Sync(); Daily(); Remind(); Saver(); Scheduled(); };
             var watch = queue.CreateTimer();
             watch.Interval = TimeSpan.FromSeconds(1);
             watch.Tick += (_, _) => island?.Observe();
@@ -311,7 +315,7 @@ public partial class App : Application
             found.Limits.InsertRange(0, AgentUsage.Claude(Path.Combine(HudFolder, "claude-limits.json"), DateTimeOffset.UtcNow));
             return found;
         }), jobs, () => settings.AgentFolder, ChooseFolder, RunJob, browser.View,
-        () => settings.Widgets, () => settings.Quick, () => settings.City);
+        () => settings.Widgets, () => settings.Quick, () => settings.City, () => played.Today(DateTime.Now), () => settings.Save());
 
     string CodexSessions => Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is { Length: > 0 } test
         ? Path.Combine(test, "codex-sessions")
@@ -395,10 +399,99 @@ public partial class App : Application
     {
         if (preferences is null)
         {
-            preferences = new SettingsWindow(settings, ambientSettings, Apply, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude);
+            preferences = new SettingsWindow(settings, ambientSettings, Apply, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude, ForSettings());
             preferences.Closed += (_, _) => preferences = null;
         }
         preferences.Show();
+    }
+
+    SettingsActions ForSettings() => new(
+        mood => pet?.Try(mood),
+        () => Streak.Load(data).Current(DateTime.Now),
+        () => _ = Voice.Speak($"Hi, I'm {Persona.At(settings.Persona).Name}. This is how I sound."),
+        () => new ActionLog(data).Clear(),
+        () =>
+        {
+            foreach (var memory in store.Items.Where(i => i.Kind == Kind.Memory).ToList()) store.Remove(memory.Id);
+            notes?.Reload();
+        },
+        folder => { store.Export(folder); shell?.Notify("Piko", "Exported"); return Task.CompletedTask; },
+        () => new WelcomeWindow(ShowSettings).Show(),
+        () =>
+        {
+            store.RemoveAll();
+            vault.Wipe();
+            notes?.Reload();
+            island?.Refresh();
+        },
+        () => played.Clear(),
+        ShowAmbient,
+        () => routines.HasDigest,
+        on => routines.SetDigest(on),
+        () => Coders.Added(data),
+        agents => { Coders.SaveAdded(data, agents); Coders.Extra = agents; });
+
+    PlayHistory played = null!;
+    int openTasks;
+    (string Text, Guid? Item)? lastReminder;
+    readonly List<(DateTimeOffset At, string Text)> later = [];
+
+    /// Called each tick: songs for "Played today", and a streak day when the last task is ticked.
+    void Daily()
+    {
+        if (media.Playing) played.Add(media.Title, media.Artist, DateTime.Now);
+        var open = Tasks.Open(store.Items).Count();
+        if (open == 0 && openTasks > 0)
+        {
+            var streak = Streak.Load(data).Finished(DateTime.Now);
+            streak.Save(data);
+            pet?.Celebrate();
+            island?.Notice(streak.Count > 1 ? $"All done! {streak.Count} days in a row" : "All done for today!");
+        }
+        openTasks = open;
+        foreach (var due in later.Where(l => l.At <= DateTimeOffset.Now).ToList())
+        {
+            later.Remove(due);
+            Alert(due.Text, null);
+        }
+    }
+
+    void Alert(string text, Guid? item)
+    {
+        lastReminder = (text, item);
+        shell?.Notify("Reminder", text);
+        island?.Offer($"{text} · snooze 10 min?", Snooze);
+    }
+
+    void Snooze()
+    {
+        if (lastReminder is not { } last) return;
+        var (text, item) = last;
+        lastReminder = null;
+        var at = DateTimeOffset.Now.AddMinutes(10);
+        // A reminder moves its own time; a dated task is only said again.
+        if (item is { } id && store.Items.Any(i => i.Id == id && i.Kind == Kind.Reminder))
+        {
+            store.Update(id, i => i.Due = at);
+            reminded.Remove(id);
+        }
+        else later.Add((at, text));
+        island?.Notice("Snoozed 10 min");
+    }
+
+    async void SaveLyricCard()
+    {
+        if (!media.Any) { island?.Notice("Play a song first"); return; }
+        try
+        {
+            var path = await LyricCard.Save(media, ambientSettings.LyricOffset);
+            island?.Notice("Lyric card saved and copied");
+            System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            shell?.Notify("Piko", "Could not save the card: " + e.Message);
+        }
     }
 
     void ShowCapture()
@@ -429,10 +522,12 @@ public partial class App : Application
             {
                 ambient = null;
                 if (pet is not null) pet.Hidden = false;
+                Awake.Keep(false);
             };
         }
         ambient.Show();
         if (pet is not null) pet.Hidden = true;
+        if (ambientSettings.KeepAwake) Awake.Keep(true);
     }
 
     /// For the build machine: holds each screen still and names it in state.txt, so it can be photographed.
@@ -783,7 +878,7 @@ public partial class App : Application
             .Concat(Tasks.Open(store.Items).Where(t => t.At <= now).Select(t => (Id: Due.Identifier(t.NoteId, t.Text, t.At!.Value), t.Text)))
             .Where(d => !reminded.Contains(d.Id)).ToList();
         if (due.Count == 0) return;
-        shell?.Notify("Reminder", string.Join("\n", due.Select(d => d.Text)));
+        Alert(string.Join("\n", due.Select(d => d.Text)), due.Count == 1 ? due[0].Id : null);
         foreach (var d in due) reminded.Add(d.Id);
         File.WriteAllText(RemindedFile, JsonSerializer.Serialize(reminded));
     }

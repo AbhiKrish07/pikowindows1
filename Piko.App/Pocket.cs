@@ -752,6 +752,33 @@ sealed class NotesWindow : Window
         }
         tools.Children.Add(Doodle.Pill("+ Row", () => { rows.Add(Enumerable.Repeat("", columns).ToList()); redraw(); }));
         tools.Children.Add(Doodle.Pill("+ Column", () => { foreach (var row in rows) row.Add(""); redraw(); }));
+        var more = new MenuFlyout();
+        var sort = new MenuFlyoutSubItem { Text = "Sort by" };
+        var drop = new MenuFlyoutSubItem { Text = "Remove row" };
+        for (var c = 0; c < columns; c++)
+        {
+            var column = c;
+            var entry = new MenuFlyoutItem { Text = rows[0][c].Length > 0 ? rows[0][c] : $"Column {c + 1}" };
+            entry.Click += (_, _) => { Tables.Sort(rows, column); redraw(); };
+            sort.Items.Add(entry);
+        }
+        foreach (var row in rows.Skip(1).Take(40))
+        {
+            var entry = new MenuFlyoutItem { Text = row.FirstOrDefault(c => c.Length > 0) ?? "(empty row)" };
+            entry.Click += (_, _) => { rows.Remove(row); redraw(); };
+            drop.Items.Add(entry);
+        }
+        more.Items.Add(sort);
+        more.Items.Add(drop);
+        if (columns > 1)
+        {
+            var last = new MenuFlyoutItem { Text = "Remove last column" };
+            last.Click += (_, _) => { foreach (var row in rows) row.RemoveAt(row.Count - 1); redraw(); };
+            more.Items.Add(last);
+        }
+        var dots = Doodle.Pill("…", null);
+        dots.Flyout = more;
+        tools.Children.Add(dots);
         holder.Children.Add(table);
         holder.Children.Add(tools);
         return holder;

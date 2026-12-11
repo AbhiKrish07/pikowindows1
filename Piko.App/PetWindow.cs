@@ -241,6 +241,17 @@ sealed class PetWindow : IDisposable
 
     DateTime bouncedAt;
 
+    PetState? trying;
+    DateTime tryingUntil;
+
+    /// A few seconds of one mood, from Settings.
+    public void Try(PetState mood)
+    {
+        trying = mood;
+        tryingUntil = DateTime.UtcNow.AddSeconds(4);
+        if (mood == PetState.Happy) bouncedAt = DateTime.UtcNow;
+    }
+
     public void Celebrate()
     {
         happyUntil = DateTime.UtcNow.AddSeconds(2);
@@ -256,7 +267,7 @@ sealed class PetWindow : IDisposable
 
     void Paint()
     {
-        var state = DateTime.UtcNow < happyUntil ? PetState.Happy : Idle() ? PetState.Sleeping : PetState.Idle;
+        var state = trying is { } mood && DateTime.UtcNow < tryingUntil ? mood : DateTime.UtcNow < happyUntil ? PetState.Happy : Idle() ? PetState.Sleeping : PetState.Idle;
         using (var s = surface.Target.CreateDrawingSession())
         {
             s.Clear(Draw.Black(0));

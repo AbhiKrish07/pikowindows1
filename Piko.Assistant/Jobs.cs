@@ -49,7 +49,7 @@ public sealed class Jobs
     public void Cancel(Job job) => job.Stop.Cancel();
 }
 
-public sealed record Coder(string Id, string Name, string Arguments, string Strengths);
+public sealed record Coder(string Id, string Name, string Arguments, string Strengths, string Program = "");
 public sealed record Step(int Id, string Agent, string Task, List<int> Needs);
 
 /// Hands a coding job to Claude Code, Codex or Gemini in one folder. Port of AgentHub.
@@ -63,9 +63,24 @@ public static class Coders
         new("gemini", "Gemini CLI", "", "reading and summarising large amounts of text or code, research questions"),
     ];
 
+    /// Agents the person added. The task still goes in on standard input.
+    public static List<Coder> Added(string folder)
+    {
+        var file = Path.Combine(folder, "windows-agents.json");
+        try { return File.Exists(file) ? System.Text.Json.JsonSerializer.Deserialize<List<Coder>>(File.ReadAllText(file)) ?? [] : []; }
+        catch (Exception e) when (e is IOException or JsonException) { return []; }
+    }
+
+    public static void SaveAdded(string folder, List<Coder> agents) =>
+        File.WriteAllText(Path.Combine(folder, "windows-agents.json"), System.Text.Json.JsonSerializer.Serialize(agents));
+
+    /// Set at startup, from Added.
+    public static List<Coder> Extra = [];
+
     /// The program on this PC, or null.
     public static string? Find(string name)
     {
+        if (Path.IsPathFullyQualified(name)) return File.Exists(name) ? name : null;
         foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             foreach (var ending in OperatingSystem.IsWindows() ? new[] { ".exe", ".cmd" } : [""])
             {
@@ -145,7 +160,7 @@ public static class Coders
         Action<string> progress, CancellationToken stop)
     {
         if (!SafeFolder(folder)) return new("Choose a project folder first (not your whole user folder).", true);
-        var found = All.Select(c => (Coder: c, Program: Find(c.Id))).Where(c => c.Program is not null).ToList();
+        var found = All.Concat(Extra).Select(c => (Coder: c, Program: Find(c.Program.Length > 0 ? c.Program : c.Id))).Where(c => c.Program is not null).ToList();
         if (found.Count == 0) return new("No coding agent is installed: I looked for claude, codex and gemini.", true);
         List<Step>? steps = null;
         if (model is not null && found.Count > 1)

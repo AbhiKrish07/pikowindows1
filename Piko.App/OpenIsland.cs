@@ -11,7 +11,7 @@ namespace Piko.App;
 enum IslandTab { Home, Shelf, Clips, Agents, Web, Call }
 
 /// What the open island reaches in the rest of the app.
-sealed record IslandHost(Store Store, ClipHistory Clips, ClipWatcher Watcher, Action Ambient, Action Pocket, Action Settings, Func<bool> ClaudeConnected, Action ToggleClaude, Func<Task<List<AgentChange>>> Changes, Func<Task<Usage>> Usage, Jobs Jobs, Func<string> Folder, Action ChooseFolder, Action<string> RunJob, UIElement Web, Func<List<string>> Widgets, Func<List<string>> Quick, Func<string> City);
+sealed record IslandHost(Store Store, ClipHistory Clips, ClipWatcher Watcher, Action Ambient, Action Pocket, Action Settings, Func<bool> ClaudeConnected, Action ToggleClaude, Func<Task<List<AgentChange>>> Changes, Func<Task<Usage>> Usage, Jobs Jobs, Func<string> Folder, Action ChooseFolder, Action<string> RunJob, UIElement Web, Func<List<string>> Widgets, Func<List<string>> Quick, Func<string> City, Func<List<Played>> Played, Action SaveWidgets);
 
 /// The open island: Home, File shelf, Recent copies and Agents.
 sealed partial class IslandWindow
@@ -160,6 +160,7 @@ sealed partial class IslandWindow
                 line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
                 var tile = Tile(inside);
                 tile.Padding = new Thickness(8);
+                tile.ContextFlyout = Arrange(id);
                 Grid.SetColumn(tile, line.ColumnDefinitions.Count - 1);
                 line.Children.Add(tile);
             }
@@ -169,6 +170,30 @@ sealed partial class IslandWindow
             all.Children.Add(new Viewbox { Child = line, Width = line.Width * fit, Height = 162 * fit });
         }
         return all;
+    }
+
+    /// Right-click a widget to move it or take it away.
+    MenuFlyout Arrange(string id)
+    {
+        var menu = new MenuFlyout();
+        void Add(string title, Action<List<string>, int> change)
+        {
+            var item = new MenuFlyoutItem { Text = title };
+            item.Click += (_, _) =>
+            {
+                var all = host!.Widgets();
+                var at = all.IndexOf(id);
+                if (at < 0) return;
+                change(all, at);
+                host.SaveWidgets();
+                Open(tab);
+            };
+            menu.Items.Add(item);
+        }
+        Add("Move left", (all, at) => { if (at > 0) (all[at - 1], all[at]) = (all[at], all[at - 1]); });
+        Add("Move right", (all, at) => { if (at < all.Count - 1) (all[at + 1], all[at]) = (all[at], all[at + 1]); });
+        Add("Remove widget", (all, at) => all.RemoveAt(at));
+        return menu;
     }
 
     UIElement Music()

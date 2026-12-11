@@ -29,6 +29,7 @@ sealed class AmbientSettings
     public string PicturePath { get; set; } = "";
     public bool DesktopLyrics { get; set; }
     public double PictureBlur { get; set; }
+    public bool KeepAwake { get; set; }
     public bool AllScreens { get; set; }
     public bool SingAlong { get; set; }
     string file = "";

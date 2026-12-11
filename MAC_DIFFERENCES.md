@@ -6,18 +6,18 @@ The visual side is not a pixel comparison: the Mac preview images are older than
 ## Not built, or simpler than the Mac
 - The live picture of a video call (Windows shows the call card, mute and mic recording)
 - Remove background from a picture on the shelf
-- Voice waveform while Wisp listens
-- Markdown marks stay visible while you type
-- The nightly digest of mail and calendar; "Learn from my pages" reads pages only, when you press it
+- The evening digest needs Google connected; "Learn from my pages" reads pages only, when you press it
 - On-device model of its own (Windows uses Ollama or an online service)
 - Drawing is a ring, box, underline or arrow on a control, not on any spot; no automatic step-by-step walk through an app
 - Frosted glass only on the capture card and the see-through ambient background
-- Feedback opens GitHub issues; there is no in-app form
+- Feedback is posted as a public GitHub issue (the form copies your words for you to paste)
 - Calendar events need your calendar's .ics address in Settings; simple repeats only
+- No Piko Pro licence box (it belongs to the Mac's own server)
+- Widgets are arranged by right-clicking them, not dragging
 
 ## Cannot be the same on Windows
 - Lock screen player
-- iMessage widget
+- iMessage widget and voice messages
 - Apple Shortcuts, Reminders, Notes and Mail
 
 ## Looks different

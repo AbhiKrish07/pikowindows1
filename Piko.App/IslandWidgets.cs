@@ -253,6 +253,9 @@ sealed partial class IslandWindow
                 return Listing("Recent saves", store.Items.Select(i => (i.Title, (Action)Pocket)), "Nothing yet");
             case "history":
                 return Listing("Copy history", host.Clips.Clips.Select(c => (c.Text, (Action)(async () => await host.Watcher.Copy(c)))), "Nothing yet");
+            case "played":
+                return Listing("Played today", host.Played().Select(p => ($"{p.Title} · {p.Artist}",
+                    (Action)(() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://open.spotify.com/search/" + Uri.EscapeDataString($"{p.Title} {p.Artist}")) { UseShellExecute = true })))), "Songs you play show up here.");
             case "system":
             {
                 var list = Titled("This PC");

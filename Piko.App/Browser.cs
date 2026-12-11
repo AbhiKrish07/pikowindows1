@@ -12,7 +12,12 @@ namespace Piko.App;
 sealed class Browser
 {
     readonly TextBox address = new() { PlaceholderText = "Search or type an address", FontSize = 12, MinHeight = 28 };
-    readonly WebView2 web = new();
+    WebView2 web = new();
+    readonly List<(WebView2 Web, Task? Ready)> tabs = [];
+    readonly StackPanel strip = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+    readonly Grid pages = new();
+    readonly string pinned;
+    CoreWebView2Environment? environment;
     readonly string profile;
     Task? ready;
     public Grid View { get; } = new() { RowSpacing = 6 };
@@ -20,34 +25,125 @@ sealed class Browser
     public Browser(string folder)
     {
         profile = Path.Combine(folder, "browser");
+        pinned = Path.Combine(folder, "windows-pins.json");
         var bar = new Grid { ColumnSpacing = 6 };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var back = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, MinHeight = 28 };
         back.Click += (_, _) => { if (web.CanGoBack) web.GoBack(); };
         bar.Children.Add(back);
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var pin = new Button { Content = new FontIcon { Glyph = "\uE718", FontSize = 12 }, MinHeight = 28 };
+        ToolTipService.SetToolTip(pin, "Pin this page");
+        pin.Click += (_, _) =>
+        {
+            var url = web.CoreWebView2?.Source;
+            var all = Pins();
+            if (url is null || !url.StartsWith("http", StringComparison.Ordinal) || all.Contains(url)) return;
+            all.Add(url);
+            SavePins(all);
+        };
+        Grid.SetColumn(pin, 2);
+        bar.Children.Add(pin);
         Grid.SetColumn(address, 1);
         bar.Children.Add(address);
         address.KeyDown += async (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) await Open(address.Text); };
         View.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         View.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         View.Children.Add(bar);
-        Grid.SetRow(web, 1);
-        View.Children.Add(web);
+        View.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(pages, 1);
+        View.Children.Add(pages);
+        var below = new ScrollViewer { Content = strip, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Grid.SetRow(below, 2);
+        View.Children.Add(below);
+        tabs.Add((web, null));
+        pages.Children.Add(web);
+        Strip();
     }
 
-    Task Ready() => ready ??= Start();
-
-    async Task Start()
+    List<string> Pins()
     {
-        var environment = await CoreWebView2Environment.CreateWithOptionsAsync("", profile, new CoreWebView2EnvironmentOptions());
-        await web.EnsureCoreWebView2Async(environment);
-        var core = web.CoreWebView2;
+        try { return File.Exists(pinned) ? JsonSerializer.Deserialize<List<string>>(File.ReadAllText(pinned)) ?? [] : []; }
+        catch (Exception e) when (e is IOException or JsonException) { return []; }
+    }
+
+    void SavePins(List<string> all)
+    {
+        File.WriteAllText(pinned, JsonSerializer.Serialize(all));
+        Strip();
+    }
+
+    /// Open tabs, then a new one, then pinned pages (right-click to unpin).
+    void Strip()
+    {
+        strip.Children.Clear();
+        Button Chip(string text, Action run)
+        {
+            var button = new Button { Content = text, FontSize = 11, MinHeight = 24, Padding = new Thickness(8, 1, 8, 1) };
+            button.Click += (_, _) => run();
+            strip.Children.Add(button);
+            return button;
+        }
+        static string Name(string? url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Host.Length > 0 ? u.Host.Replace("www.", "") : "New tab";
+        for (var i = 0; i < tabs.Count; i++)
+        {
+            var tab = tabs[i].Web;
+            var chip = Chip((tab == web ? "● " : "") + Name(tab.CoreWebView2?.Source), () => Choose(tab));
+            var close = new MenuFlyoutItem { Text = "Close tab" };
+            close.Click += (_, _) => CloseTab(tab);
+            chip.ContextFlyout = new MenuFlyout { Items = { close } };
+        }
+        Chip("+", () => { var made = new WebView2(); tabs.Add((made, null)); pages.Children.Add(made); Choose(made); });
+        if (tabs.Count > 1) Chip("×", () => CloseTab(web));
+        foreach (var url in Pins())
+        {
+            var chip = Chip("★ " + Name(url), async () => await Open(url));
+            var unpin = new MenuFlyoutItem { Text = "Unpin" };
+            unpin.Click += (_, _) => SavePins(Pins().Where(p => p != url).ToList());
+            chip.ContextFlyout = new MenuFlyout { Items = { unpin } };
+        }
+    }
+
+    void Choose(WebView2 tab)
+    {
+        web = tab;
+        ready = tabs.First(t => t.Web == tab).Ready;
+        foreach (var other in tabs) other.Web.Visibility = other.Web == tab ? Visibility.Visible : Visibility.Collapsed;
+        address.Text = tab.CoreWebView2?.Source ?? "";
+        Strip();
+    }
+
+    void CloseTab(WebView2 tab)
+    {
+        if (tabs.Count < 2) return;
+        var at = tabs.FindIndex(t => t.Web == tab);
+        tabs.RemoveAt(at);
+        pages.Children.Remove(tab);
+        tab.Close();
+        Choose(web == tab ? tabs[Math.Max(0, at - 1)].Web : web);
+    }
+
+    Task Ready()
+    {
+        if (ready is null)
+        {
+            ready = Start(web);
+            tabs[tabs.FindIndex(t => t.Web == web)] = (web, ready);
+        }
+        return ready;
+    }
+
+    async Task Start(WebView2 tab)
+    {
+        environment ??= await CoreWebView2Environment.CreateWithOptionsAsync("", profile, new CoreWebView2EnvironmentOptions());
+        await tab.EnsureCoreWebView2Async(environment);
+        var core = tab.CoreWebView2;
         // New windows stay in this one; downloads and permissions are not handled here.
         core.NewWindowRequested += (_, e) => { e.Handled = true; core.Navigate(e.Uri); };
         core.DownloadStarting += (_, e) => e.Cancel = true;
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-        core.SourceChanged += (_, _) => address.Text = core.Source;
+        core.SourceChanged += (_, _) => { if (tab == web) address.Text = core.Source; Strip(); };
     }
 
     /// An address, or else a search.
