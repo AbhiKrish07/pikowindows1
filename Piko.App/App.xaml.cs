@@ -169,7 +169,6 @@ public partial class App : Application
             if (!shell.Hotkey('V', HoldToTalk)) taken.Add("Ctrl+Alt+V");
             if (!shell.Hotkey('D', Dictate)) taken.Add("Ctrl+Alt+D");
             if (!shell.Hotkey('C', CircleToAsk)) taken.Add("Ctrl+Alt+C");
-            watcher.Copied += Noticed;
             if (taken.Count > 0) shell.Notify("Shortcut in use", $"Another app has {string.Join(" and ", taken)}. Use the Piko icon instead.");
             if (store.LastError is { } error) shell.Notify("Piko", error);
 
@@ -185,6 +184,7 @@ public partial class App : Application
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "Clips")
                 : Path.Combine(test, "Clips"));
             watcher = new ClipWatcher(clips, () => settings.ClipHistory);
+            watcher.Copied += Noticed;
             media = new NowPlaying(new LyricsLoader(new HttpClient(), data));
             if (Environment.GetCommandLineArgs().Contains("--shots") && !string.IsNullOrEmpty(test)) { Shots(); return; }
             island = new IslandWindow(media, () => store.Items.Count, NextReminder);
