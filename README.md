@@ -21,3 +21,15 @@ Mac compatibility (needs a Mac; made-up data only):
 - A pocket file that cannot be opened (as opposed to parsed) blocks saving, so it is never overwritten.
 
 Not ported yet: Usage and Sampler (process meters) and BluetoothReport, which need Windows APIs.
+
+## Added since the first builds
+Agents tab (usage, running sessions, file changes, background jobs), Wisp memory, routines, file search, voice,
+screen pointing and clicking, its own browser (Web tab), GitHub/Linear/Notion/Slack/Todoist/WhatsApp,
+styled pages, sticky notes, three themes, call card, notices, widgets, desktop lyrics, lyric timing,
+ambient backgrounds, an installer, an icon and an update check.
+
+None of it has been used on a real PC. CI compiles it, runs the core tests and photographs the screens;
+voice, screen clicking, browsing, connectors, coding-agent jobs, calls and desktop lyrics are not exercised there.
+
+A release is made only when a `v*` tag is pushed. The installer is unsigned.
+

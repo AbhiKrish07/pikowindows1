@@ -427,6 +427,7 @@ public partial class App : Application
             island.Open(IslandTab.Home);
             await Hold("island-widgets");
             island.SetMode(IslandMode.Closed);
+            store.Add(new Item(Kind.Note, "Lantern night\n## To bring\n☐ matches\n☑ string\n• two **big** lanterns and *one* small\n> weather permitting"));
             ShowNotes(false);
             await Hold("pocket");
             ShowSticky();

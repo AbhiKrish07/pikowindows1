@@ -114,7 +114,6 @@ sealed partial class IslandWindow
     bool plugged = true, warned, primed;
     string lastNoticed = "", weather = "", weatherFor = "";
     DateTime weatherAt;
-    double lastHeight;
 
     /// A short message in the closed island.
     public void Notice(string text)
