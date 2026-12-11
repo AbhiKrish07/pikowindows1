@@ -12,6 +12,7 @@ public partial class App : Application
     Shell? shell;
     CaptureWindow? capture;
     NotesWindow? notes;
+    DispatcherQueueTimer? observing;
     StickyWindow? sticky;
     WispWindow? wisp;
     Routines routines = null!;
@@ -150,6 +151,7 @@ public partial class App : Application
                 ("New note\tCtrl+Alt+O", () => ShowNotes(true)),
                 (ClaudeTitle, ToggleClaude),
                 ("Settings…", ShowSettings),
+                ("Check for updates", CheckForUpdates),
                 ("Quit Piko", Quit),
             ], () => ShowNotes(false));
             var taken = new List<string>();
@@ -193,7 +195,12 @@ public partial class App : Application
 
             timer = queue.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(5);
-            timer.Tick += (_, _) => { Sync(); Remind(); Saver(); Scheduled(); island?.Observe(); };
+            timer.Tick += (_, _) => { Sync(); Remind(); Saver(); Scheduled(); };
+            var watch = queue.CreateTimer();
+            watch.Interval = TimeSpan.FromSeconds(1);
+            watch.Tick += (_, _) => island?.Observe();
+            if (!smoke) watch.Start();
+            observing = watch;
             timer.Start();
             Listen();
 
@@ -448,6 +455,15 @@ public partial class App : Application
             wisp.Closed += (_, _) => wisp = null;
         }
         wisp.Show();
+    }
+
+    async void CheckForUpdates()
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var found = await Piko.Core.Update.Check(http, typeof(App).Assembly.GetName().Version!);
+        if (found is null) shell?.Notify("Piko", "Couldn't check for updates.");
+        else if (found.Length == 0) shell?.Notify("Piko", "You have the newest version.");
+        else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Piko.Core.Update.Page) { UseShellExecute = true });
     }
 
     void ShowSticky()

@@ -53,6 +53,7 @@ sealed class Shell : IDisposable
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint w);
     [DllImport("user32.dll")] static extern nint LoadIconW(nint instance, nint name);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern nint ExtractIconW(nint instance, string file, int index);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern bool Shell_NotifyIconW(uint message, ref IconData data);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern nint GetModuleHandleW(string? name);
 
@@ -87,7 +88,7 @@ sealed class Shell : IDisposable
         Id = 1,
         Flags = flags,
         CallbackMessage = WmTray,
-        Icon = LoadIconW(0, 32512), // the standard application icon until Piko's .ico is drawn
+        Icon = ExtractIconW(0, Environment.ProcessPath!, 0) is var own && own > 1 ? own : LoadIconW(0, 32512),
         Tip = "Piko",
         Info = "",
         InfoTitle = "",

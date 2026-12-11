@@ -2,6 +2,7 @@ name: Build and test on Windows
 on:
   push:
     branches: [winui]
+    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: write   # only to publish the screenshots to the "shots" branch
@@ -16,7 +17,11 @@ jobs:
       - name: Core tests
         run: dotnet run --project Piko.Core.Tests
       - name: Build the app
-        run: dotnet publish Piko.App -c Release -p:Platform=x64 --self-contained -o out
+        shell: pwsh
+        run: |
+          $extra = if ($env:GITHUB_REF -like 'refs/tags/v*') { "-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))" }
+          dotnet publish Piko.App -c Release -p:Platform=x64 --self-contained -o out $extra
+          exit $LASTEXITCODE
       - name: Smoke test (made-up data only)
         shell: pwsh
         run: |
@@ -95,3 +100,20 @@ jobs:
         with:
           name: Piko-windows-x64
           path: out
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y | Out-Null
+          $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.0' }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" piko.iss
+          if ($LASTEXITCODE -ne 0) { throw "the installer did not build" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Piko-setup
+          path: installer
+      - name: Make a release (only when a version tag is pushed)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME installer/Piko-setup.exe --title "Piko $env:GITHUB_REF_NAME" --notes "Unsigned build."

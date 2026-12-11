@@ -742,6 +742,13 @@ Test("widget helpers", () =>
     Equal(32, december.Count);
 });
 
+Test("update versions", () =>
+{
+    True(Update.Newer("v0.2.0", new Version(0, 1, 0, 0)));
+    True(!Update.Newer("v0.1.0", new Version(0, 1, 0, 0)));
+    True(!Update.Newer("nightly", new Version(0, 1, 0)));
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {
