@@ -430,6 +430,8 @@ public partial class App : Application
             store.Add(new Item(Kind.Note, "Lantern night\n## To bring\n☐ matches\n☑ string\n• two **big** lanterns and *one* small\n> weather permitting"));
             ShowNotes(false);
             await Hold("pocket");
+            notes!.Select(store.Items.First(i => i.Kind == Kind.Note && i.Text.StartsWith("Lantern")).Id);
+            await Hold("pocket-page");
             ShowSticky();
             await Hold("sticky");
             sticky!.Close();
@@ -503,7 +505,7 @@ public partial class App : Application
     {
         if (notes is null)
         {
-            notes = new NotesWindow(store);
+            notes = new NotesWindow(store, vault);
             notes.Closed += (_, _) => { notes = null; store.PruneEmptyNotes(); Sync(); };
         }
         if (fresh) notes.NewPage();

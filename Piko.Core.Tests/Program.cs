@@ -749,6 +749,20 @@ Test("update versions", () =>
     True(!Update.Newer("nightly", new Version(0, 1, 0)));
 });
 
+Test("pocket views", () =>
+{
+    var store = new Store(Temp());
+    var now = DateTimeOffset.Now;
+    store.Add(new Item(Kind.Note, "page") { Folder = "Home" });
+    store.Add(new Item(Kind.Reminder, "later", now.AddDays(3)));
+    store.Add(new Item(Kind.Reminder, "now", now));
+    store.Add(new Item(Kind.Note, "pinned") { Pinned = true });
+    Equal("now", PocketViews.Items(store, PocketView.Today, "", "", now).Single().Text);
+    Equal("pinned", PocketViews.Items(store, PocketView.Notes, "", "", now)[0].Text);
+    Equal(1, PocketViews.Items(store, PocketView.Folder, "Home", "", now).Count);
+    Equal(1, PocketViews.Items(store, PocketView.Home, "", "lat", now).Count);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {
