@@ -612,7 +612,7 @@ Test("clipboard history", () =>
     history.Add(other);
     history.Remove(other);
     True(File.Exists(mine));
-    Equal(201, new ClipHistory(dir).Clips.Count);
+    Equal(200, new ClipHistory(dir).Clips.Count); // the picture pushed one out before it was removed
     history.Clear();
     Equal(1, history.Clips.Count);
 });
