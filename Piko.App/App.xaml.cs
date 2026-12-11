@@ -24,6 +24,11 @@ public partial class App : Application
     DispatcherQueueTimer? timer;
 
     AgentInbox? inbox;
+    AppSettings settings = null!;
+    ClipHistory clips = null!;
+    ClipWatcher watcher = null!;
+    PetWindow? pet;
+    SettingsWindow? preferences;
     DispatcherQueueTimer? agentTimer;
     int agentTicks;
 
@@ -137,6 +142,7 @@ public partial class App : Application
                 ("Ask Wisp…\tCtrl+Alt+Space", ShowWisp),
                 ("New note\tCtrl+Alt+O", () => ShowNotes(true)),
                 (ClaudeTitle, ToggleClaude),
+                ("Settings…", ShowSettings),
                 ("Quit Piko", Quit),
             ], () => ShowNotes(false));
             var taken = new List<string>();
@@ -148,11 +154,23 @@ public partial class App : Application
 
             var queue = DispatcherQueue.GetForCurrentThread();
             ambientSettings = AmbientSettings.Load(data);
+            settings = AppSettings.Load(data);
+            clips = new ClipHistory(string.IsNullOrEmpty(test)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "Clips")
+                : Path.Combine(test, "Clips"));
+            watcher = new ClipWatcher(clips, () => settings.ClipHistory);
             media = new NowPlaying(new LyricsLoader(new HttpClient(), data));
             if (Environment.GetCommandLineArgs().Contains("--shots") && !string.IsNullOrEmpty(test)) { Shots(); return; }
             island = new IslandWindow(media, () => store.Items.Count, NextReminder);
+            island.Connect(Host());
             island.Activate();
-            if (!smoke) media.Start(queue);
+            Apply();
+            if (!smoke)
+            {
+                media.Start(queue);
+                watcher.Start(queue);
+                watcher.Changed += () => island.Refresh();
+            }
 
             timer = queue.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(5);
@@ -177,11 +195,43 @@ public partial class App : Application
         ShowNotes(true);
         ShowWisp();
         ShowAmbient();
+        ShowSettings();
         island!.SetMode(IslandMode.Peek);
+        foreach (var which in Enum.GetValues<IslandTab>()) island.Open(which);
         var ok = store.Items.Any(i => i.Kind == Kind.Memory) && File.Exists(Path.Combine(data, "pocket.json"));
         File.WriteAllText(Path.Combine(data, "smoke.txt"), ok ? "ok" : "the captured memory was not saved");
         shell!.Dispose();
         Environment.Exit(ok ? 0 : 1);
+    }
+
+    IslandHost Host() => new(store, clips, watcher, ShowAmbient, () => ShowNotes(false), ShowSettings, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude);
+
+    /// Shows or hides the pet and the island as the settings say.
+    void Apply()
+    {
+        if (settings.ShowIsland) island?.AppWindow.Show(false);
+        else island?.AppWindow.Hide();
+        if (settings.ShowPet && pet is null)
+            pet = new PetWindow(DispatcherQueue.GetForCurrentThread(), data, () => ShowNotes(false), () => shell!.ShowMenu(), paths =>
+            {
+                foreach (var path in paths) store.Add(Item.ForFile(path));
+                island?.Refresh();
+            });
+        else if (!settings.ShowPet)
+        {
+            pet?.Dispose();
+            pet = null;
+        }
+    }
+
+    void ShowSettings()
+    {
+        if (preferences is null)
+        {
+            preferences = new SettingsWindow(settings, ambientSettings, Apply, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude);
+            preferences.Closed += (_, _) => preferences = null;
+        }
+        preferences.Show();
     }
 
     void ShowCapture()
@@ -219,6 +269,7 @@ public partial class App : Application
         try
         {
             island = new IslandWindow(media, () => store.Items.Count, NextReminder) { Forced = true };
+            island.Connect(Host());
             island.Activate();
             await Hold("island-empty");
             store.Add(new Item(Kind.Reminder, "Badminton practice", DateTimeOffset.Now.AddHours(2)));
@@ -229,6 +280,22 @@ public partial class App : Application
             island.ShowAsk(new Approval("demo", "paper-lanterns", "Edit", "src/lanterns.ts", "const glow = 0.4;", "const glow = 0.8;", "demo"), 2, (_, _) => { });
             await Hold("island-ask");
             island.ShowAsk(null, 0, (_, _) => { });
+            store.Add(new Item(Kind.Reminder, "Water the plants"));
+            clips.Add(new Clip { Kind = "color", Text = "#5B6CF0" });
+            clips.Add(new Clip { Kind = "link", Text = "https://example.com/lanterns" });
+            clips.Add(new Clip { Kind = "code", Text = "const glow = () => {\n  return 0.8;\n};" });
+            store.Add(Item.ForFile(@"C:\demo\lanterns.pdf"));
+            foreach (var which in Enum.GetValues<IslandTab>())
+            {
+                island.Open(which);
+                await Hold($"island-open-{which.ToString().ToLowerInvariant()}");
+            }
+            island.SetMode(IslandMode.Closed);
+            pet = new PetWindow(DispatcherQueue.GetForCurrentThread(), data, () => { }, () => { }, _ => { });
+            await Hold("pet");
+            ShowSettings();
+            await Hold("settings");
+            preferences!.Close();
             ShowAmbient();
             foreach (var style in Enum.GetValues<LyricStyle>())
             {
@@ -311,6 +378,8 @@ public partial class App : Application
         notes?.Close();
         capture?.Close();
         ambient?.Close();
+        preferences?.Close();
+        pet?.Dispose();
         island?.Close();
         wisp?.Close();
         Sync();

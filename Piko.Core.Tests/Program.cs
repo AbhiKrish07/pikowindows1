@@ -590,6 +590,33 @@ Test("connecting Claude Code keeps other settings", () =>
     Equal("{ not json", File.ReadAllText(file));
 });
 
+Test("clipboard history", () =>
+{
+    Equal("color", ClipHistory.Classify(" #A1b2C3 "));
+    Equal("link", ClipHistory.Classify("https://a.example/x"));
+    Equal("code", ClipHistory.Classify("const a = () => {};"));
+    Equal("text", ClipHistory.Classify("A1B2C3"));
+    var dir = Temp();
+    var history = new ClipHistory(dir);
+    var keep = new Clip { Text = "keep", Starred = true };
+    history.Add(keep);
+    for (var i = 0; i < 205; i++) history.Add(new Clip { Text = $"n{i}" });
+    history.Add(new Clip { Text = "n100" });
+    Equal(201, history.Clips.Count);
+    Equal("n100", history.Clips[0].Text);
+    True(history.Clips.Any(c => c.Text == "keep"));
+    // A copied file is never deleted with its entry.
+    var mine = Path.Combine(Temp(), "mine.png");
+    File.WriteAllText(mine, "x");
+    var other = new Clip { Kind = "image", Path = mine };
+    history.Add(other);
+    history.Remove(other);
+    True(File.Exists(mine));
+    Equal(201, new ClipHistory(dir).Clips.Count);
+    history.Clear();
+    Equal(1, history.Clips.Count);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

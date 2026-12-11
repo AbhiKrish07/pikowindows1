@@ -13,34 +13,9 @@ namespace Piko.App;
 /// passing through. Three thin see-through windows, so no full-screen picture is redrawn each frame.
 sealed class EdgeLight : IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
-    [StructLayout(LayoutKind.Sequential)] struct Extent { public int Width, Height; }
-    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct Blend { public byte Op, Flags, Alpha, Format; }
-    [StructLayout(LayoutKind.Sequential)]
-    struct BitmapHeader { public int Size, Width, Height; public short Planes, Bits; public int Compression, ImageSize, X, Y, Used, Important; }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    static extern nint CreateWindowExW(int ex, string kind, string name, int style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint data);
-    [DllImport("user32.dll")] static extern bool DestroyWindow(nint w);
-    [DllImport("user32.dll")] static extern bool ShowWindow(nint w, int how);
-    [DllImport("user32.dll")] static extern nint GetDC(nint w);
-    [DllImport("user32.dll")] static extern int ReleaseDC(nint w, nint dc);
-    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(nint w, nint screen, ref Point at, ref Extent size, nint source, ref Point from, int key, ref Blend blend, int flags);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
-    [DllImport("user32.dll")] static extern uint GetDpiForSystem();
-    [DllImport("gdi32.dll")] static extern nint CreateCompatibleDC(nint dc);
-    [DllImport("gdi32.dll")] static extern nint CreateDIBSection(nint dc, ref BitmapHeader header, int usage, out nint bits, nint section, int offset);
-    [DllImport("gdi32.dll")] static extern nint SelectObject(nint dc, nint thing);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(nint thing);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(nint dc);
 
-    sealed class Strip
-    {
-        public nint Window, Dc, Bitmap, Bits;
-        public Point At;
-        public Extent Size;
-        public CanvasRenderTarget Target = null!;
-    }
+    sealed record Strip(Layered Surface, int X, int Y);
 
     readonly List<Strip> strips = [];
     readonly DispatcherQueueTimer timer;
@@ -54,7 +29,7 @@ sealed class EdgeLight : IDisposable
     public EdgeLight(DispatcherQueue queue, Func<(Color[], double, double, bool, Beat?)> state)
     {
         this.state = state;
-        scale = GetDpiForSystem() / 96f;
+        scale = Layered.GetDpiForSystem() / 96f;
         int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
         var thick = (int)(48 * scale);
         Add(0, 0, thick, height);
@@ -70,23 +45,8 @@ sealed class EdgeLight : IDisposable
         Frame();
     }
 
-    void Add(int x, int y, int w, int h)
-    {
-        // Layered, click-through, no taskbar entry, topmost, never focused.
-        var window = CreateWindowExW(0x00080000 | 0x20 | 0x80 | 0x8 | 0x08000000, "Static", "Piko edge light", unchecked((int)0x80000000), x, y, w, h, 0, 0, 0, 0);
-        var screen = GetDC(0);
-        var dc = CreateCompatibleDC(screen);
-        var header = new BitmapHeader { Size = 40, Width = w, Height = -h, Planes = 1, Bits = 32 };
-        var bitmap = CreateDIBSection(dc, ref header, 0, out var bits, 0, 0);
-        SelectObject(dc, bitmap);
-        ReleaseDC(0, screen);
-        strips.Add(new Strip
-        {
-            Window = window, Dc = dc, Bitmap = bitmap, Bits = bits, At = new() { X = x, Y = y }, Size = new() { Width = w, Height = h },
-            Target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), w / scale, h / scale, 96 * scale),
-        });
-        ShowWindow(window, 8);
-    }
+    // Clicks pass straight through.
+    void Add(int x, int y, int w, int h) => strips.Add(new Strip(new Layered("Static", true, x, y, w, h), x, y));
 
     /// Short straight pieces, so each can take its own colour. Nothing runs along the top.
     void Outline(float w, float h)
@@ -157,41 +117,29 @@ sealed class EdgeLight : IDisposable
 
         var device = CanvasDevice.GetSharedDevice();
         using var flat = new CanvasStrokeStyle { StartCap = CanvasCapStyle.Flat, EndCap = CanvasCapStyle.Flat };
-        var screen = GetDC(0);
         foreach (var strip in strips)
         {
             using var line = new CanvasCommandList(device);
             using (var g = line.CreateDrawingSession())
             {
-                g.Transform = Matrix3x2.CreateTranslation(-strip.At.X / scale, -strip.At.Y / scale);
+                g.Transform = Matrix3x2.CreateTranslation(-strip.X / scale, -strip.Y / scale);
                 foreach (var (from, to) in path) g.DrawLine(from, to, Wheel(colours, from), (float)width, flat);
             }
-            using (var s = strip.Target.CreateDrawingSession())
+            using (var s = strip.Surface.Target.CreateDrawingSession())
             {
                 s.Clear(Color.FromArgb(0, 0, 0, 0));
                 using var halo = new GaussianBlurEffect { Source = line, BlurAmount = (float)(glow / 2) };
                 s.DrawImage(halo);
                 s.DrawImage(line);
             }
-            var pixels = strip.Target.GetPixelBytes();
-            Marshal.Copy(pixels, 0, strip.Bits, Math.Min(pixels.Length, strip.Size.Width * strip.Size.Height * 4));
-            var zero = new Point();
-            var blend = new Blend { Alpha = (byte)(255 * opacity), Format = 1 };
-            UpdateLayeredWindow(strip.Window, screen, ref strip.At, ref strip.Size, strip.Dc, ref zero, 0, ref blend, 2);
+            strip.Surface.Present(opacity);
         }
-        ReleaseDC(0, screen);
     }
 
     public void Dispose()
     {
         timer.Stop();
-        foreach (var strip in strips)
-        {
-            DestroyWindow(strip.Window);
-            DeleteDC(strip.Dc);
-            DeleteObject(strip.Bitmap);
-            strip.Target.Dispose();
-        }
+        foreach (var strip in strips) strip.Surface.Dispose();
         strips.Clear();
     }
 }

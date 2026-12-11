@@ -8,7 +8,7 @@ using Piko.Core;
 namespace Piko.App;
 
 /// The notch at the top of the main screen: closed, and a peek on hover. Square top, rounded bottom.
-sealed class IslandWindow : Window
+sealed partial class IslandWindow : Window
 {
     const int GwlStyle = -16, GwlExStyle = -20;
     const nint WsPopup = unchecked((int)0x80000000), WsVisible = 0x10000000;
@@ -41,6 +41,12 @@ sealed class IslandWindow : Window
     /// The rainbow around the sides and bottom while Claude is asking.
     readonly Border glow = new() { BorderThickness = new Thickness(4, 0, 4, 4), CornerRadius = new CornerRadius(0, 0, 20, 20), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     string asking = "";
+    Grid rootGrid = null!;
+    string lastSong = "";
+
+    public void Connect(IslandHost host) => Attach(host, rootGrid);
+
+    void Focusable(bool yes) => SetWindowLongPtrW(handle, GwlExStyle, WsExToolWindow | WsExTopmost | (yes ? 0 : WsExNoActivate));
     DateTime since = DateTime.MinValue;
 
     public IslandWindow(NowPlaying media, Func<int> pocketCount, Func<string?> reminder)
@@ -96,6 +102,7 @@ sealed class IslandWindow : Window
         glow.BorderBrush = ring;
         root.Children.Add(glow);
         Content = root;
+        rootGrid = root;
 
         handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         AppWindow.IsShownInSwitchers = false;
@@ -134,10 +141,13 @@ sealed class IslandWindow : Window
         SetWindowRgn(handle, CreateRoundRectRgn(0, -radius * 2, width + 1, height + 1, radius * 2, radius * 2), true);
         peek.Visibility = mode == IslandMode.Peek ? Visibility.Visible : Visibility.Collapsed;
         card.Visibility = glow.Visibility = mode == IslandMode.Ask ? Visibility.Visible : Visibility.Collapsed;
+        open.Visibility = mode == IslandMode.Open ? Visibility.Visible : Visibility.Collapsed;
+        closed.Visibility = mode == IslandMode.Open ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public void SetMode(IslandMode next)
     {
+        if (mode == IslandMode.Open && next != IslandMode.Open) Focusable(false);
         mode = next;
         since = DateTime.MinValue;
         Place();
@@ -147,7 +157,7 @@ sealed class IslandWindow : Window
     /// Hover for .12 s to peek; leave for .35 s to close.
     void Watch()
     {
-        if (Forced || mode == IslandMode.Ask) return;
+        if (Forced || mode is IslandMode.Ask or IslandMode.Open) return;
         GetCursorPos(out var p);
         var (x, width, height) = Frame();
         var inside = p.X >= x && p.X < x + width && p.Y >= 0 && p.Y < height + (int)(12 * Scale);
@@ -261,6 +271,9 @@ sealed class IslandWindow : Window
         count.Visibility = media.Any ? Visibility.Collapsed : Visibility.Visible;
         count.Text = pocketCount().ToString();
         title.Text = media.Any ? media.Title : "Nothing playing";
+        // The song on the Home tab, without rebuilding the box someone may be typing in.
+        if (tab == IslandTab.Home && mode == IslandMode.Open && lastSong != media.Title + media.Playing) Refresh();
+        lastSong = media.Title + media.Playing;
         pocket.Text = reminder() ?? $"{pocketCount()} in pocket";
         pocket.MaxWidth = 190;
         ((FontIcon)toggle.Content).Glyph = media.Playing ? Parts.Pause : Parts.Play;

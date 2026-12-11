@@ -1,0 +1,96 @@
+using System.Text.Json;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.Win32;
+using Piko.Core;
+
+namespace Piko.App;
+
+sealed class AppSettings
+{
+    public bool ShowPet { get; set; } = true;
+    public bool ShowIsland { get; set; } = true;
+    public bool ClipHistory { get; set; } = true;
+    string file = "";
+
+    public static AppSettings Load(string folder)
+    {
+        var path = Path.Combine(folder, "windows-settings.json");
+        AppSettings? read = null;
+        try { if (File.Exists(path)) read = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)); }
+        catch (Exception e) when (e is IOException or JsonException) { }
+        read ??= new();
+        read.file = path;
+        return read;
+    }
+
+    public void Save() => File.WriteAllText(file, JsonSerializer.Serialize(this));
+}
+
+/// Only settings that do something.
+sealed class SettingsWindow : Window
+{
+    const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    static bool StartsWithWindows
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(Run);
+            return key?.GetValue("Piko") is not null;
+        }
+        set
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(Run);
+            if (value) key.SetValue("Piko", $"\"{Environment.ProcessPath}\"");
+            else key.DeleteValue("Piko", false);
+        }
+    }
+
+    public SettingsWindow(AppSettings app, AmbientSettings ambient, Action applied, Func<bool> claudeConnected, Action toggleClaude)
+    {
+        Title = "Piko settings";
+        var panel = new StackPanel { Padding = new Thickness(20), Spacing = 8 };
+        void Head(string text) => panel.Children.Add(new TextBlock { Text = text, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Margin = new Thickness(0, 8, 0, 0) });
+        void Switch(string title, bool on, Action<bool> set)
+        {
+            var toggle = new ToggleSwitch { Header = title, IsOn = on };
+            toggle.Toggled += (_, _) => set(toggle.IsOn);
+            panel.Children.Add(toggle);
+        }
+        void Slide(string title, double value, double low, double high, Action<double> set)
+        {
+            var slider = new Slider { Header = title, Minimum = low, Maximum = high, Value = value, StepFrequency = 0.5 };
+            slider.ValueChanged += (_, e) => set(e.NewValue);
+            panel.Children.Add(slider);
+        }
+
+        Head("On screen");
+        Switch("Wisp on the desktop", app.ShowPet, v => { app.ShowPet = v; app.Save(); applied(); });
+        Switch("Island at the top", app.ShowIsland, v => { app.ShowIsland = v; app.Save(); applied(); });
+        Switch("Keep what I copy (passwords from password managers are skipped)", app.ClipHistory, v => { app.ClipHistory = v; app.Save(); });
+        // A test run never touches the real startup list.
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PIKO_DATA_DIR")))
+            Switch("Start Piko when Windows starts", StartsWithWindows, v => StartsWithWindows = v);
+
+        Head("Screen edge light (applies the next time ambient mode opens)");
+        Switch("Edge light", ambient.EdgeLight, v => { ambient.EdgeLight = v; ambient.Save(); });
+        var colour = new ComboBox { Header = "Colour", MinWidth = 200 };
+        foreach (var c in Enum.GetValues<LightColour>()) colour.Items.Add(c == LightColour.Song ? "Match the song" : c.ToString());
+        colour.SelectedIndex = (int)ambient.Light;
+        colour.SelectionChanged += (_, _) => { ambient.Light = (LightColour)colour.SelectedIndex; ambient.Save(); };
+        panel.Children.Add(colour);
+        Slide("Thickness", ambient.LightWidth, 2, 16, v => { ambient.LightWidth = v; ambient.Save(); });
+        Slide("Movement", ambient.LightSpeed, 0, 3, v => { ambient.LightSpeed = v; ambient.Save(); });
+
+        Head("Claude Code");
+        var claude = new Button();
+        void Label() => claude.Content = claudeConnected() ? "Disconnect" : "Connect approvals";
+        claude.Click += (_, _) => { toggleClaude(); Label(); };
+        Label();
+        panel.Children.Add(claude);
+
+        Content = new ScrollViewer { Content = panel };
+        this.Size(460, 640);
+    }
+}

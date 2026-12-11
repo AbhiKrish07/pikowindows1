@@ -127,7 +127,7 @@ sealed class Shell : IDisposable
         return 0;
     }
 
-    void ShowMenu()
+    public void ShowMenu()
     {
         var popup = CreatePopupMenu();
         for (var i = 0; i < menu.Length; i++) AppendMenuW(popup, 0, i + 1, menu[i].Title);
