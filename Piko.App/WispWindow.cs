@@ -45,8 +45,11 @@ sealed class WispWindow : Window, IConfirm
 
     readonly Tool[] extra;
 
-    public WispWindow(Store store, Tool[] extra)
+    readonly Routines routines;
+
+    public WispWindow(Store store, Routines routines, Tool[] extra)
     {
+        this.routines = routines;
         this.extra = extra;
         this.store = store;
         Title = "Wisp";
@@ -98,9 +101,15 @@ sealed class WispWindow : Window, IConfirm
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 Path.Combine(home, "Downloads"),
             ], this, Recycle);
-        Tool[] tools = [.. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
+        var knowledge = new Knowledge(
+            [
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                Path.Combine(home, "Downloads"),
+            ], this);
+        Tool[] tools = [.. Memories.Tools(store), routines.Tool, knowledge.Tool, .. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
         var made = new Piko.Assistant.Agent(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel, tools, this,
-            Piko.Assistant.Agent.SystemPrompt(DateTime.Now, System.Globalization.CultureInfo.CurrentUICulture.EnglishName));
+            Piko.Assistant.Agent.SystemPrompt(DateTime.Now, System.Globalization.CultureInfo.CurrentUICulture.EnglishName) + Memories.Known(store));
         made.Status += s => status.Text = s;
         return made;
     }
@@ -131,16 +140,26 @@ sealed class WispWindow : Window, IConfirm
         if (e.Key == VirtualKey.Escape) { running?.Cancel(); return; }
         if (e.Key != VirtualKey.Enter || running is not null || input.Text.Trim().Length == 0) return;
         e.Handled = true;
-        if (Chosen != Provider.Local && Secrets.Read(Chosen.Secret) is null) { Describe(); return; }
+        if (!Ready) { Describe(); return; }
         var said = input.Text.Trim();
         input.Text = "";
+        await Send(said, $"You: {said}", own: true);
+    }
+
+    bool Ready => Chosen == Provider.Local || Secrets.Read(Chosen.Secret) is not null;
+    public bool Free => running is null && Ready;
+
+    public async Task RunRoutine(Routine routine) => await Send(routine.Prompt, $"Routine: {routine.Name}", own: false);
+
+    async Task Send(string said, string shown, bool own)
+    {
         agent ??= Build();
-        var before = chat.Text + (chat.Text.Length > 0 ? "\n\n" : "") + $"You: {said}\n\nWisp: ";
+        var before = chat.Text + (chat.Text.Length > 0 ? "\n\n" : "") + $"{shown}\n\nWisp: ";
         chat.Text = before;
         running = new CancellationTokenSource();
         try
         {
-            var answer = await agent.Ask(said, text => chat.Text = before + text, running.Token);
+            var answer = await agent.Ask(said, text => chat.Text = before + text, running.Token, own);
             chat.Text = before + answer;
         }
         finally

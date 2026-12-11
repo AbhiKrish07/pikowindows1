@@ -13,6 +13,8 @@ public partial class App : Application
     CaptureWindow? capture;
     NotesWindow? notes;
     WispWindow? wisp;
+    Routines routines = null!;
+    DateTime routinesChecked;
     IslandWindow? island;
     AmbientWindow? ambient;
     NowPlaying media = null!;
@@ -154,6 +156,7 @@ public partial class App : Application
 
             var queue = DispatcherQueue.GetForCurrentThread();
             ambientSettings = AmbientSettings.Load(data);
+            routines = new Routines(data);
             settings = AppSettings.Load(data);
             clips = new ClipHistory(string.IsNullOrEmpty(test)
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "Clips")
@@ -174,7 +177,7 @@ public partial class App : Application
 
             timer = queue.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(5);
-            timer.Tick += (_, _) => { Sync(); Remind(); Saver(); };
+            timer.Tick += (_, _) => { Sync(); Remind(); Saver(); Scheduled(); };
             timer.Start();
             Listen();
 
@@ -240,7 +243,23 @@ public partial class App : Application
         saving.Start();
     }
 
-    IslandHost Host() => new(store, clips, watcher, ShowAmbient, () => ShowNotes(false), ShowSettings, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude);
+    /// Runs a due routine in Wisp's window, once Wisp has a key and isn't busy.
+    async void Scheduled()
+    {
+        if ((DateTime.UtcNow - routinesChecked).TotalSeconds < 20 || routines.All().Count == 0) return;
+        routinesChecked = DateTime.UtcNow;
+        var open = wisp is not null;
+        if (!open) ShowWisp();
+        if (wisp!.Free && routines.Take(DateTime.Now) is { } due) await wisp.RunRoutine(due);
+        else if (!open) wisp.Close();
+    }
+
+    string ClaudeProjects => Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is { Length: > 0 } test
+        ? Path.Combine(test, "claude-projects")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
+
+    IslandHost Host() => new(store, clips, watcher, ShowAmbient, () => ShowNotes(false), ShowSettings, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude,
+        () => Task.Run(() => AgentChanges.Scan(ClaudeProjects, DateTimeOffset.Now)));
 
     /// Shows or hides the pet and the island as the settings say.
     void Apply()
@@ -321,6 +340,13 @@ public partial class App : Application
             clips.Add(new Clip { Kind = "link", Text = "https://example.com/lanterns" });
             clips.Add(new Clip { Kind = "code", Text = "const glow = () => {\n  return 0.8;\n};" });
             store.Add(Item.ForFile(@"C:\demo\lanterns.pdf"));
+            Directory.CreateDirectory(Path.Combine(ClaudeProjects, "demo"));
+            File.WriteAllText(Path.Combine(ClaudeProjects, "demo", "s.jsonl"), System.Text.Json.JsonSerializer.Serialize(new
+            {
+                cwd = @"C:\demo\paper-lanterns",
+                timestamp = DateTime.UtcNow.ToString("o"),
+                message = new { content = new object[] { new { type = "tool_use", id = "1", name = "Edit", input = new { file_path = @"C:\demo\paper-lanterns\lanterns.ts", old_string = "const glow = 0.4;", new_string = "const glow = 0.8;\nconst warm = true;" } } } },
+            }) + "\n");
             foreach (var which in Enum.GetValues<IslandTab>())
             {
                 island.Open(which);
@@ -351,7 +377,7 @@ public partial class App : Application
     {
         if (wisp is null)
         {
-            wisp = new WispWindow(store, Piko.Assistant.Tools.Music(
+            wisp = new WispWindow(store, routines, Piko.Assistant.Tools.Music(
                 () => media.Any ? $"{media.Title} by {media.Artist}, {(media.Playing ? "playing" : "paused")}" : "Nothing is playing.",
                 action => action == "next" ? media.Next() : action == "previous" ? media.Previous() : media.Toggle(),
                 said =>

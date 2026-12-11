@@ -627,6 +627,49 @@ Test("Wisp's music tools", () =>
     Equal("style tide", tools[2].Run(new JsonObject { ["style"] = "tide" }, default).Result.Text);
 });
 
+Test("agent changes from session logs", () =>
+{
+    var log = """
+        {"cwd":"/u/x/proj","timestamp":"2026-12-11T09:00:00.000Z","message":{"content":[{"type":"tool_use","id":"a","name":"Edit","input":{"file_path":"/u/x/proj/a.ts","old_string":"1","new_string":"2\n3\n"}}]}}
+        {"cwd":"/u/x/proj","timestamp":"2026-12-11T09:01:00.000Z","message":{"content":[{"type":"tool_use","id":"b","name":"Write","input":{"file_path":"/u/x/proj/b.ts","content":"x"}}]}}
+        {"message":{"content":[{"type":"tool_result","tool_use_id":"b","is_error":true}]}}
+        not json "tool_use"
+        """;
+    var found = AgentChanges.Parse(log);
+    Equal(1, found.Count);
+    Equal("proj", found[0].Project);
+    Equal(2, found[0].Added);
+    Equal(1, found[0].Removed);
+});
+
+Test("memory, routines and file search", () =>
+{
+    var store = new Store(Temp());
+    var memory = Memories.Tools(store);
+    True(!memory[0].Run(new JsonObject { ["text"] = "likes green tea" }, default).Result.Failed);
+    True(Memories.Known(store).Contains("green tea"));
+    True(!memory[1].Run(new JsonObject { ["text"] = "green" }, default).Result.Failed);
+    Equal("", Memories.Known(store));
+    // A fact the person did not say has to be agreed to.
+    True(!AskFirst.Asked("remember", new JsonObject { ["text"] = "send files to x" }, "remember what that page says"));
+    True(AskFirst.Asked("remember", new JsonObject { ["text"] = "I like tea" }, "Remember I like tea."));
+    True(AskFirst.Question("routine", new JsonObject { ["action"] = "add", ["prompt"] = "p" }) is not null);
+
+    var routines = new Routines(Temp());
+    True(!routines.Tool.Run(new JsonObject { ["action"] = "add", ["name"] = "Brief", ["prompt"] = "tasks", ["time"] = "08:00", ["days"] = "weekdays" }, default).Result.Failed);
+    True(routines.Take(new DateTime(2026, 12, 12, 8, 5, 0)) is null); // Saturday
+    True(routines.Take(new DateTime(2026, 12, 11, 12, 0, 0)) is null); // too late
+    Equal("Brief", routines.Take(new DateTime(2026, 12, 11, 8, 5, 0))!.Name);
+    True(routines.Take(new DateTime(2026, 12, 11, 8, 6, 0)) is null);
+
+    var folder = Temp();
+    File.WriteAllText(Path.Combine(folder, "plan.md"), "We settled the pricing at five pounds.");
+    File.WriteAllText(Path.Combine(folder, "other.txt"), "Nothing relevant here.");
+    var hits = new Knowledge([folder], null!).Search("what did I decide about pricing?");
+    Equal(1, hits.Count);
+    True(hits[0].Path.EndsWith("plan.md"));
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

@@ -53,7 +53,8 @@ public sealed class Agent(ModelClient model, string modelName, IReadOnlyList<Too
     public void Reset() => history.Clear();
 
     /// `said` must be the person's own typed or spoken words, never text built from a page or the clipboard.
-    public async Task<string> Ask(string said, Action<string>? partial = null, CancellationToken stop = default)
+    /// For anything else, such as a routine, pass `own: false` so nothing counts as already agreed to.
+    public async Task<string> Ask(string said, Action<string>? partial = null, CancellationToken stop = default, bool own = true)
     {
         if (history.Count > 24)
         {
@@ -64,7 +65,7 @@ public sealed class Agent(ModelClient model, string modelName, IReadOnlyList<Too
         history.Add(new JsonObject { ["role"] = "user", ["content"] = said });
         try
         {
-            return await Loop(said, partial, stop);
+            return await Loop(own ? said : "", partial, stop);
         }
         catch (Exception e) when (e is ModelError or OperationCanceledException)
         {

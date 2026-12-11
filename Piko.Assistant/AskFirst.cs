@@ -55,6 +55,9 @@ public static class AskFirst
                 "press_keys" => Verb("press", "hit") && words.Contains(Plain(Value(input, "value"))),
                 _ => false,
             },
+            // Only when their own words say to, and contain the thing itself.
+            "remember" => Verb("remember") && Has(Value(input, "text")),
+            "forget" => Verb("forget") && Has(Value(input, "text")),
             _ => false,
         };
     }
@@ -68,6 +71,10 @@ public static class AskFirst
         {
             "open_url" when V("url").Length > 0 => ("Open this web page?", Shown(V("url"))),
             "notch_browser" when V("action") == "open" && V("query").Length > 0 => ("Open this web page?", Shown(V("query"))),
+            "remember" when V("text").Length > 0 => ("Remember this?", Shown(V("text"))),
+            "forget" when V("text").Length > 0 => ("Forget memories about this?", Shown(V("text"))),
+            "routine" when V("action") == "add" => ("Do this on a schedule?", $"{Shown(V("name"))} at {V("time")} {V("days")}\n\n{Shown(V("prompt"))}"),
+            "routine" when V("action") == "remove" => ("Remove this routine?", Shown(V("name"))),
             "run_shortcut" when V("name").Length > 0 => ("Run this Shortcut?", Shown(V("name"))),
             "mac_control" when V("action") == "type_text" => ("Type this text?", Shown(V("value")) + Into()),
             "mac_control" when V("action") == "press_keys" => ("Press these keys?", Shown(V("value")) + Into()),

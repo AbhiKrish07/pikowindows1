@@ -10,7 +10,7 @@ namespace Piko.App;
 enum IslandTab { Home, Shelf, Clips, Agents }
 
 /// What the open island reaches in the rest of the app.
-sealed record IslandHost(Store Store, ClipHistory Clips, ClipWatcher Watcher, Action Ambient, Action Pocket, Action Settings, Func<bool> ClaudeConnected, Action ToggleClaude);
+sealed record IslandHost(Store Store, ClipHistory Clips, ClipWatcher Watcher, Action Ambient, Action Pocket, Action Settings, Func<bool> ClaudeConnected, Action ToggleClaude, Func<Task<List<AgentChange>>> Changes);
 
 /// The open island: Home, File shelf, Recent copies and Agents.
 sealed partial class IslandWindow
@@ -21,6 +21,9 @@ sealed partial class IslandWindow
     IslandTab tab = IslandTab.Home;
     string clipFilter = "Recent", clipQuery = "";
     IslandHost? host;
+    List<AgentChange>? changes;
+    string openChange = "";
+    bool scanning;
 
     static Button Small(string glyph, string name, Action act)
     {
@@ -98,6 +101,7 @@ sealed partial class IslandWindow
     {
         if (host is null) return;
         tab = which;
+        if (which == IslandTab.Agents) Rescan();
         if (mode != IslandMode.Open)
         {
             SetMode(IslandMode.Open);
@@ -105,6 +109,7 @@ sealed partial class IslandWindow
             Focusable(true);
             Activate();
         }
+        Place();
         Refresh();
     }
 
@@ -298,17 +303,96 @@ sealed partial class IslandWindow
         return card;
     }
 
+    async void Rescan()
+    {
+        if (scanning) return;
+        scanning = true;
+        try { changes = await host!.Changes(); }
+        finally { scanning = false; }
+        if (tab == IslandTab.Agents) Refresh();
+    }
+
     UIElement Agents()
     {
         var connected = host!.ClaudeConnected();
-        var panel = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-        var line = Words(connected
-            ? "Claude Code is connected. Its permission questions appear here."
-            : "Connect Claude Code to answer its permission questions from here.", 12, false, 0.7);
-        panel.Children.Add(line);
+        var panel = new StackPanel { Spacing = 10 };
+        var top = new Grid();
+        var line = Words(connected ? "Claude Code's permission questions appear here." : "Answer Claude Code's permission questions from here.", 12, false, 0.7);
+        line.VerticalAlignment = VerticalAlignment.Center;
+        top.Children.Add(line);
         var button = Chip(connected ? "Disconnect" : "Connect Claude Code", true, () => { host.ToggleClaude(); Refresh(); });
-        button.HorizontalAlignment = HorizontalAlignment.Center;
-        panel.Children.Add(button);
-        return Tile(panel);
+        button.HorizontalAlignment = HorizontalAlignment.Right;
+        top.Children.Add(button);
+        panel.Children.Add(Tile(top));
+
+        var list = new StackPanel { Spacing = 5 };
+        var all = changes ?? [];
+        var head = new Grid();
+        head.Children.Add(Words("Changes", 12, true));
+        if (all.Count > 0)
+        {
+            var total = Words($"{all.Count} files \u00B7 +{all.Sum(c => c.Added)} \u2212{all.Sum(c => c.Removed)}", 10, false, 0.55);
+            total.HorizontalAlignment = HorizontalAlignment.Right;
+            head.Children.Add(total);
+        }
+        list.Children.Add(head);
+        if (all.Count == 0) list.Children.Add(Words(changes is null ? "Looking\u2026" : "No files changed by Claude Code in the last day.", 11, false, 0.55));
+        foreach (var change in all) list.Children.Add(Row(change));
+        panel.Children.Add(Tile(list));
+        return new ScrollViewer { Content = panel };
+    }
+
+    UIElement Row(AgentChange change)
+    {
+        var shown = openChange == change.Path;
+        var row = new StackPanel { Spacing = 4 };
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Background = Parts.White(0) };
+        line.Children.Add(Words(shown ? "\u25BE" : "\u25B8", 10, false, 0.7));
+        line.Children.Add(Words(change.Path.Split('/', '\\')[^1], 12, true));
+        line.Children.Add(Words(change.Project, 10, false, 0.55));
+        var plus = Words($"+{change.Added}", 11);
+        plus.Foreground = new SolidColorBrush(Draw.Rgb(0x5FE39B));
+        var minus = Words($"\u2212{change.Removed}", 11);
+        minus.Foreground = new SolidColorBrush(Draw.Rgb(0xFF7B7B));
+        line.Children.Add(plus);
+        line.Children.Add(minus);
+        line.Children.Add(Words(change.At.LocalDateTime.ToString("t"), 10, false, 0.55));
+        line.Tapped += (_, e) => { e.Handled = true; openChange = shown ? "" : change.Path; Refresh(); };
+        row.Children.Add(line);
+        if (!shown) return row;
+        var diff = new StackPanel { Spacing = 4 };
+        void Code(string text, string mark, int colour)
+        {
+            if (text.Length == 0) return;
+            var block = Words(string.Join('\n', text.Split('\n').Take(30).Select(l => $"{mark} {l.TrimEnd('\r')}")), 11);
+            block.FontFamily = new FontFamily("Consolas");
+            block.Foreground = new SolidColorBrush(Draw.Rgb(colour));
+            block.TextWrapping = TextWrapping.Wrap;
+            block.IsTextSelectionEnabled = true;
+            diff.Children.Add(block);
+        }
+        foreach (var hunk in Enumerable.Reverse(change.Hunks))
+        {
+            Code(hunk.Removed, "\u2212", 0xFF7B7B);
+            Code(hunk.Added, "+", 0x5FE39B);
+        }
+        row.Children.Add(diff);
+        // Opened as text, never run: a changed script must not execute from a click here.
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        buttons.Children.Add(Chip("Open in Notepad", false, () => Start("notepad.exe", change.Path)));
+        buttons.Children.Add(Chip("Show in Explorer", false, () => Start("explorer.exe", $"/select,\"{change.Path}\"", raw: true)));
+        row.Children.Add(buttons);
+        return row;
+    }
+
+    static void Start(string program, string argument, bool raw = false)
+    {
+        // A path from a log is only used if it is a real file here.
+        var start = new System.Diagnostics.ProcessStartInfo(program) { UseShellExecute = false };
+        if (raw) start.Arguments = argument;
+        else if (Path.IsPathFullyQualified(argument) && File.Exists(argument)) start.ArgumentList.Add(argument);
+        else return;
+        try { System.Diagnostics.Process.Start(start); }
+        catch (System.ComponentModel.Win32Exception e) { System.Diagnostics.Debug.WriteLine(e); }
     }
 }

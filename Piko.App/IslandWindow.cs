@@ -125,9 +125,13 @@ sealed partial class IslandWindow : Window
 
     double Scale => GetDpiForWindow(handle) / 96.0;
 
+    /// The Agents tab is narrower and taller, as on the Mac.
+    (double Width, double Height, double Radius) Shape =>
+        mode == IslandMode.Open && tab == IslandTab.Agents ? (640, 38 + 520, 28) : IslandShape.Size(mode);
+
     (int X, int Width, int Height) Frame()
     {
-        var (w, h, _) = IslandShape.Size(mode);
+        var (w, h, _) = Shape;
         var width = (int)(w * Scale);
         return ((GetSystemMetrics(0) - width) / 2, width, (int)(h * Scale));
     }
@@ -136,7 +140,7 @@ sealed partial class IslandWindow : Window
     {
         var (x, width, height) = Frame();
         SetWindowPos(handle, -1, x, 0, width, height, 0x0010 | 0x0040); // keep focus where it is, show
-        var radius = (int)(IslandShape.Size(mode).Radius * Scale);
+        var radius = (int)(Shape.Radius * Scale);
         // The region starts above the window, so only the bottom corners are round. Windows owns it afterwards.
         SetWindowRgn(handle, CreateRoundRectRgn(0, -radius * 2, width + 1, height + 1, radius * 2, radius * 2), true);
         peek.Visibility = mode == IslandMode.Peek ? Visibility.Visible : Visibility.Collapsed;
