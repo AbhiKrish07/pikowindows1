@@ -719,6 +719,19 @@ Test("connectors and what must be asked", () =>
     True(!AskFirst.Asked("screen", Input("click", "name", "Send"), "click Send"));
 });
 
+Test("page styling", () =>
+{
+    var text = "Trip\n## Day one\n☑ pack\nsome **bold** and `code`";
+    var marks = Markup.Find(text);
+    True(marks.Any(m => m.Style == MarkStyle.Title && m.Start == 0 && m.Length == 4));
+    True(marks.Any(m => m.Style == MarkStyle.Heading));
+    True(marks.Any(m => m.Style == MarkStyle.Done && text.Substring(m.Start, m.Length) == "pack"));
+    True(marks.Any(m => m.Style == MarkStyle.Bold && text.Substring(m.Start, m.Length) == "bold"));
+    True(marks.All(m => m.Start + m.Length <= text.Length));
+    Equal("☐ pack", Markup.Toggle("☑ pack", 3)!.Value.Apply("☑ pack"));
+    True(Markup.Toggle("plain", 2) is null);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

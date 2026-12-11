@@ -12,6 +12,7 @@ public partial class App : Application
     Shell? shell;
     CaptureWindow? capture;
     NotesWindow? notes;
+    StickyWindow? sticky;
     WispWindow? wisp;
     Routines routines = null!;
     readonly Jobs jobs = new();
@@ -74,7 +75,7 @@ public partial class App : Application
         shell!.Notify("Claude Code", problem ?? (connect
             ? "Connected. Restart Claude Code; its permission questions will appear at the top of your screen."
             : "Disconnected."));
-        shell.Rename(5, ClaudeTitle);
+        shell.Rename(6, ClaudeTitle);
         Listen();
     }
 
@@ -143,6 +144,7 @@ public partial class App : Application
             [
                 ("Capture\tCtrl+Alt+P", ShowCapture),
                 ("Open Pocket", () => ShowNotes(false)),
+                ("Sticky note\tCtrl+Alt+N", ShowSticky),
                 ("Ambient Mode", ShowAmbient),
                 ("Ask Wisp…\tCtrl+Alt+Space", ShowWisp),
                 ("New note\tCtrl+Alt+O", () => ShowNotes(true)),
@@ -153,6 +155,7 @@ public partial class App : Application
             var taken = new List<string>();
             if (!shell.Hotkey('P', ShowCapture)) taken.Add("Ctrl+Alt+P");
             if (!shell.Hotkey('O', () => ShowNotes(true))) taken.Add("Ctrl+Alt+O");
+            if (!shell.Hotkey('N', ShowSticky)) taken.Add("Ctrl+Alt+N");
             if (!shell.Hotkey(' ', ShowWisp)) taken.Add("Ctrl+Alt+Space");
             if (!shell.Hotkey('V', async () => { ShowWisp(); await wisp!.Talk(); })) taken.Add("Ctrl+Alt+V");
             if (taken.Count > 0) shell.Notify("Shortcut in use", $"Another app has {string.Join(" and ", taken)}. Use the Piko icon instead.");
@@ -163,6 +166,7 @@ public partial class App : Application
             routines = new Routines(data);
             browser = new Browser(data);
             settings = AppSettings.Load(data);
+            Doodle.Theme = Math.Clamp(settings.Theme, 0, 2);
             clips = new ClipHistory(string.IsNullOrEmpty(test)
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "Clips")
                 : Path.Combine(test, "Clips"));
@@ -444,6 +448,20 @@ public partial class App : Application
         wisp.Show();
     }
 
+    void ShowSticky()
+    {
+        if (sticky is null)
+        {
+            sticky = new StickyWindow(store, id =>
+            {
+                ShowNotes(false);
+                if (id is { } page) notes!.Select(page);
+            });
+            sticky.Closed += (_, _) => sticky = null;
+        }
+        sticky.Show();
+    }
+
     void ShowNotes(bool fresh)
     {
         if (notes is null)
@@ -504,6 +522,7 @@ public partial class App : Application
         preferences?.Close();
         pet?.Dispose();
         desktop?.Dispose();
+        sticky?.Close();
         island?.Close();
         wisp?.Close();
         Sync();

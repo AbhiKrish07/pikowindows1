@@ -14,6 +14,7 @@ sealed class AppSettings
     /// Idle minutes before ambient mode starts by itself; 0 is never.
     /// Where coding agents may work. Empty until the person chooses.
     public string AgentFolder { get; set; } = "";
+    public int Theme { get; set; }
     public int SaverMinutes { get; set; } = 3;
     string file = "";
 
@@ -68,6 +69,13 @@ sealed class SettingsWindow : Window
             slider.ValueChanged += (_, e) => set(e.NewValue);
             panel.Children.Add(slider);
         }
+
+        Head("Look");
+        var theme = new ComboBox { Header = "Theme for the pocket and Wisp (applies when reopened)", MinWidth = 200 };
+        foreach (var name in Doodle.Names) theme.Items.Add(name);
+        theme.SelectedIndex = Math.Clamp(app.Theme, 0, 2);
+        theme.SelectionChanged += (_, _) => { app.Theme = Doodle.Theme = theme.SelectedIndex; app.Save(); };
+        panel.Children.Add(theme);
 
         Head("On screen");
         Switch("Wisp on the desktop", app.ShowPet, v => { app.ShowPet = v; app.Save(); applied(); });

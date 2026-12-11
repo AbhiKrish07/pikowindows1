@@ -11,11 +11,16 @@ using Windows.UI;
 namespace Piko.App;
 
 /// The Mac's default "Doodle" colours.
+/// The Mac's three themes: Doodle, Studio Dark and Studio Light.
 static class Doodle
 {
+    public static readonly string[] Names = ["Doodle", "Studio Dark", "Studio Light"];
+    public static int Theme;
     static SolidColorBrush Brush(uint rgb) => new(Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
-    public static SolidColorBrush Background => Brush(0xEFE4D2);
-    public static SolidColorBrush Soft => Brush(0x7D6E63);
+    public static SolidColorBrush Background => Brush(Theme switch { 1 => 0x101011u, 2 => 0xFFFFFFu, _ => 0xEFE4D2u });
+    public static SolidColorBrush Ink => Brush(Theme switch { 1 => 0xEDEDEFu, 2 => 0x37352Fu, _ => 0x2A1D17u });
+    public static SolidColorBrush Soft => Brush(Theme switch { 1 => 0x8A8F98u, 2 => 0x787774u, _ => 0x7D6E63u });
+    public static ElementTheme Mode => Theme == 1 ? ElementTheme.Dark : ElementTheme.Light;
 }
 
 static class WindowSizing
@@ -49,7 +54,7 @@ sealed class CaptureWindow : Window
     {
         this.store = store;
         Title = "Piko capture";
-        var panel = new StackPanel { Padding = new Thickness(16), Spacing = 10, Background = Doodle.Background, RequestedTheme = ElementTheme.Light };
+        var panel = new StackPanel { Padding = new Thickness(16), Spacing = 10, Background = Doodle.Background, RequestedTheme = Doodle.Mode };
         panel.Children.Add(input);
         panel.Children.Add(hint);
         Content = panel;
@@ -113,7 +118,7 @@ sealed class NotesWindow : Window
     readonly Store store;
     readonly TextBox search = new() { PlaceholderText = "Search" };
     readonly ListView list = new();
-    readonly TextBox editor = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 14, PlaceholderText = "The first line is the title" };
+    readonly NoteEditor editor = new();
     readonly Button delete = new() { Content = "Move to Trash" };
     Guid? current;
     bool filling;
@@ -146,13 +151,13 @@ sealed class NotesWindow : Window
             side.Children.Add(parts[i]);
         }
 
-        var root = new Grid { Background = Doodle.Background, RequestedTheme = ElementTheme.Light };
+        var root = new Grid { Background = Doodle.Background, RequestedTheme = Doodle.Mode };
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        editor.Margin = new Thickness(0, 12, 12, 12);
-        Grid.SetColumn(editor, 1);
+        editor.View.Margin = new Thickness(0, 12, 12, 12);
+        Grid.SetColumn(editor.View, 1);
         root.Children.Add(side);
-        root.Children.Add(editor);
+        root.Children.Add(editor.View);
         Content = root;
         this.Size(920, 640);
 
@@ -163,13 +168,17 @@ sealed class NotesWindow : Window
             current = row.Id;
             Fill();
         };
-        editor.TextChanged += (_, _) => Keep();
-        editor.PreviewKeyDown += OnKey;
+        editor.Changed += Keep;
         current = store.Items.FirstOrDefault(i => i.Kind == Kind.Note)?.Id;
         Reload();
     }
 
-    string Typed => editor.Text.Replace("\r\n", "\n").Replace('\r', '\n');
+    public void Select(Guid id)
+    {
+        current = id;
+        search.Text = "";
+        Reload();
+    }
     Item? Page => store.Items.FirstOrDefault(i => i.Id == current);
 
     public void NewPage()
@@ -179,7 +188,7 @@ sealed class NotesWindow : Window
         current = page.Id;
         search.Text = "";
         Reload();
-        editor.Focus(FocusState.Programmatic);
+        editor.Focus();
     }
 
     public void Reload()
@@ -196,34 +205,15 @@ sealed class NotesWindow : Window
     void Fill()
     {
         var page = Page;
-        editor.IsEnabled = delete.IsEnabled = page is not null;
-        var text = page?.Text ?? "";
-        if (Typed != text) editor.Text = text;
+        editor.Enabled = delete.IsEnabled = page is not null;
+        editor.Text = page?.Text ?? "";
     }
 
-    void Keep()
+    void Keep(string text)
     {
-        // TextChanged arrives later than the change, so compare rather than rely on a flag.
-        if (Page is not { } page || Typed == page.Text) return;
+        if (Page is not { } page || text == page.Text) return;
         var title = page.Title;
-        store.Update(page.Id, i => i.Text = Typed);
+        store.Update(page.Id, i => i.Text = text);
         if (title != Page!.Title) Reload();
-    }
-
-    void OnKey(object sender, KeyRoutedEventArgs e)
-    {
-        if (editor.SelectionLength > 0) return;
-        var text = Typed;
-        var cursor = editor.SelectionStart;
-        Edit? edit = e.Key switch
-        {
-            VirtualKey.Enter => Keys.Down(VirtualKey.Shift) ? Lists.OnShiftReturn(text, cursor) : Lists.OnReturn(text, cursor),
-            VirtualKey.Space => Lists.OnSpace(text, cursor),
-            _ => null,
-        };
-        if (edit is not { } change) return;
-        e.Handled = true;
-        editor.Text = change.Apply(text);
-        editor.SelectionStart = change.Location + change.Text.Length;
     }
 }

@@ -38,7 +38,7 @@ sealed class WispWindow : Window, IConfirm
     readonly TextBlock chat = new() { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
     readonly TextBlock status = new() { Foreground = Doodle.Soft };
     readonly TextBox input = new() { PlaceholderText = "Ask Wisp. Enter sends, Esc stops." };
-    readonly Grid root = new() { Padding = new Thickness(16), RowSpacing = 10, Background = Doodle.Background, RequestedTheme = ElementTheme.Light };
+    readonly Grid root = new() { Padding = new Thickness(16), RowSpacing = 10, Background = Doodle.Background, RequestedTheme = Doodle.Mode };
     readonly ScrollViewer scroll;
     Piko.Assistant.Agent? agent;
     CancellationTokenSource? running;
