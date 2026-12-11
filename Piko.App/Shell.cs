@@ -99,6 +99,8 @@ sealed class Shell : IDisposable
         Shell_NotifyIconW(NimAdd, ref data);
     }
 
+    public void Rename(int item, string title) => menu[item].Title = title;
+
     public void Notify(string title, string text)
     {
         var data = Data(NifInfo);

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Piko.Assistant;
 using Piko.Core;
 
 namespace Piko.App;
@@ -22,7 +23,89 @@ public partial class App : Application
     HashSet<Guid> reminded = [];
     DispatcherQueueTimer? timer;
 
-    public App() => InitializeComponent();
+    AgentInbox? inbox;
+    DispatcherQueueTimer? agentTimer;
+    int agentTicks;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool MessageBeep(uint kind);
+
+    static string HudFolder =>
+        Environment.GetEnvironmentVariable("PIKO_HUD_DIR") is { Length: > 0 } hud ? hud
+        : Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is { Length: > 0 } test ? Path.Combine(test, "agent-hud")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "agent-hud");
+
+    /// A test run never touches the real Claude Code settings.
+    static string ClaudeSettings =>
+        Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is { Length: > 0 } test ? Path.Combine(test, "claude-settings.json")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "settings.json");
+
+    public App()
+    {
+        var arguments = Environment.GetCommandLineArgs();
+        var at = Array.IndexOf(arguments, ClaudeBridge.Flag);
+        // Claude Code runs this program as its hook: pass the message to the running app and quit. No windows.
+        if (at >= 0 && at + 1 < arguments.Length)
+        {
+            using var input = new MemoryStream();
+            Console.OpenStandardInput().CopyTo(input);
+            var said = System.Text.Encoding.UTF8.GetBytes(ClaudeBridge.Hook(arguments[at + 1], input.ToArray(), HudFolder));
+            using (var output = Console.OpenStandardOutput()) output.Write(said);
+            Environment.Exit(0);
+        }
+        InitializeComponent();
+    }
+
+    static string ClaudeTitle => ClaudeBridge.Connected(ClaudeSettings) ? "Disconnect Claude Code" : "Connect Claude Code approvals";
+
+    void ToggleClaude()
+    {
+        var connect = !ClaudeBridge.Connected(ClaudeSettings);
+        var problem = ClaudeBridge.SetConnected(connect, ClaudeSettings, Environment.ProcessPath!);
+        shell!.Notify("Claude Code", problem ?? (connect
+            ? "Connected. Restart Claude Code; its permission questions will appear at the top of your screen."
+            : "Disconnected."));
+        shell.Rename(5, ClaudeTitle);
+        Listen();
+    }
+
+    /// The clock runs only while Claude Code is connected; nothing can arrive otherwise.
+    void Listen()
+    {
+        agentTimer?.Stop();
+        if (!ClaudeBridge.Connected(ClaudeSettings)) return;
+        inbox ??= new AgentInbox(HudFolder);
+        agentTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        agentTimer.Interval = TimeSpan.FromSeconds(1);
+        agentTimer.Tick += (_, _) => Agents();
+        agentTimer.Start();
+        agentTicks = 0;
+        Agents();
+    }
+
+    void Agents()
+    {
+        try
+        {
+            if (agentTicks++ % 3 == 0) inbox!.Heartbeat();
+            var before = inbox!.Asks.Count;
+            foreach (var (kind, project) in inbox.Poll())
+                if (kind == "stop") shell?.Notify("Claude finished", project);
+                else if (inbox.Asks.Count == 0) shell?.Notify("Claude is waiting", project);
+            if (inbox.Asks.Count > before) MessageBeep(0x40);
+            ShowAsk();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { System.Diagnostics.Debug.WriteLine(e); }
+    }
+
+    void ShowAsk()
+    {
+        var ask = inbox!.Asks.FirstOrDefault();
+        island?.ShowAsk(ask, inbox.Asks.Count, (reply, remember) =>
+        {
+            inbox.Answer(ask!, reply, remember);
+            ShowAsk();
+        });
+    }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
@@ -53,6 +136,7 @@ public partial class App : Application
                 ("Ambient Mode", ShowAmbient),
                 ("Ask Wisp…\tCtrl+Alt+Space", ShowWisp),
                 ("New note\tCtrl+Alt+O", () => ShowNotes(true)),
+                (ClaudeTitle, ToggleClaude),
                 ("Quit Piko", Quit),
             ], () => ShowNotes(false));
             var taken = new List<string>();
@@ -74,6 +158,7 @@ public partial class App : Application
             timer.Interval = TimeSpan.FromSeconds(5);
             timer.Tick += (_, _) => { Sync(); Remind(); };
             timer.Start();
+            Listen();
 
             if (smoke) Smoke();
         }
@@ -141,7 +226,9 @@ public partial class App : Application
             await Hold("island-closed");
             island.SetMode(IslandMode.Peek);
             await Hold("island-peek");
-            island.SetMode(IslandMode.Closed);
+            island.ShowAsk(new Approval("demo", "paper-lanterns", "Edit", "src/lanterns.ts", "const glow = 0.4;", "const glow = 0.8;", "demo"), 2, (_, _) => { });
+            await Hold("island-ask");
+            island.ShowAsk(null, 0, (_, _) => { });
             ShowAmbient();
             foreach (var style in Enum.GetValues<LyricStyle>())
             {
@@ -220,6 +307,7 @@ public partial class App : Application
     void Quit()
     {
         timer?.Stop();
+        agentTimer?.Stop();
         notes?.Close();
         capture?.Close();
         ambient?.Close();

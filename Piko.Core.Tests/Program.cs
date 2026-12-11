@@ -542,6 +542,54 @@ Test("lyric style maths", () =>
     True(meter.Hear(0.8).Kick > 0.9, "a jump in loudness is a kick");
 });
 
+Test("Claude Code approvals", () =>
+{
+    var dir = Temp();
+    var question = Encoding.UTF8.GetBytes("""{"cwd":"/work/site","tool_name":"Bash","tool_input":{"command":"npm test"}}""");
+    // Nobody listening: the hook says nothing, so Claude Code asks as usual.
+    Equal("", ClaudeBridge.Hook("permission", question, dir, TimeSpan.FromSeconds(5)));
+    var inbox = new AgentInbox(dir);
+    string Ask(string reply, bool remember = false)
+    {
+        inbox.Heartbeat();
+        var hook = Task.Run(() => ClaudeBridge.Hook("permission", question, dir, TimeSpan.FromSeconds(5)));
+        for (var i = 0; i < 100 && inbox.Asks.Count == 0 && !hook.IsCompleted; i++) { Thread.Sleep(30); inbox.Poll(); }
+        if (inbox.Asks.Count > 0)
+        {
+            Equal("site", inbox.Asks[0].Project);
+            Equal("npm test", inbox.Asks[0].Detail);
+            inbox.Answer(inbox.Asks[0], reply, remember);
+        }
+        return hook.Result;
+    }
+    True(Ask("deny").Contains("\"behavior\":\"deny\""));
+    Equal("", Ask("ask"));
+    True(Ask("allow", true).Contains("\"behavior\":\"allow\""));
+    True(Ask("deny").Contains("allow"), "remembered, so it is not asked again");
+    // The same command with the sandbox off is a different question.
+    var bare = ClaudeBridge.Read("1", question)!;
+    var loose = ClaudeBridge.Read("2", Encoding.UTF8.GetBytes("""{"cwd":"/work/site","tool_name":"Bash","tool_input":{"command":"npm test","dangerouslyDisableSandbox":true}}"""))!;
+    True(bare.RememberKey != loose.RememberKey && loose.Detail.StartsWith("[runs outside"));
+    // No answer in time: silence.
+    inbox.Heartbeat();
+    Equal("", ClaudeBridge.Hook("permission", Encoding.UTF8.GetBytes("{}"), dir, TimeSpan.FromMilliseconds(300)));
+});
+
+Test("connecting Claude Code keeps other settings", () =>
+{
+    var file = Path.Combine(Temp(), "settings.json");
+    File.WriteAllText(file, """{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}""");
+    Equal(null, ClaudeBridge.SetConnected(true, file, @"C:\Apps\Piko.exe"));
+    var on = File.ReadAllText(file);
+    True(on.Contains("mine") && on.Contains("\\\"C:/Apps/Piko.exe\\\" --claude-hook permission") && ClaudeBridge.Connected(file), on);
+    Equal(null, ClaudeBridge.SetConnected(false, file, @"C:\Apps\Piko.exe"));
+    var off = File.ReadAllText(file);
+    True(off.Contains("mine") && off.Contains("\"model\"") && !off.Contains("claude-hook"), off);
+    File.WriteAllText(file, "{ not json");
+    True(ClaudeBridge.SetConnected(true, file, "p") is not null);
+    Equal("{ not json", File.ReadAllText(file));
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

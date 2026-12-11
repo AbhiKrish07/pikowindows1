@@ -113,7 +113,7 @@ public sealed class LyricsLoader(HttpClient http, string dataFolder)
     }
 }
 
-public enum IslandMode { Closed, Peek }
+public enum IslandMode { Closed, Peek, Ask }
 
 /// Island sizes in the Mac's points, for a screen without a physical notch.
 public static class IslandShape
@@ -121,7 +121,12 @@ public static class IslandShape
     public const double TopHeight = 28, HoverWidth = 580, HoverDelay = 0.12, LeaveDelay = 0.35;
 
     public static (double Width, double Height, double Radius) Size(IslandMode mode) =>
-        mode == IslandMode.Closed ? (240 + 10, TopHeight + 7, 12) : (HoverWidth, TopHeight + 132, 20);
+        mode switch
+        {
+            IslandMode.Closed => (240 + 10, TopHeight + 7, 12),
+            IslandMode.Peek => (HoverWidth, TopHeight + 132, 20),
+            _ => (HoverWidth, TopHeight + 250, 20),
+        };
 }
 
 public readonly record struct Beat(double Level, double Kick);

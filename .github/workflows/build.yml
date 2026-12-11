@@ -25,6 +25,34 @@ jobs:
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "the app did not finish" }
           if (Test-Path "$env:PIKO_DATA_DIR\smoke.txt") { Get-Content "$env:PIKO_DATA_DIR\smoke.txt" }
           if ($p.ExitCode -ne 0) { throw "smoke test failed with $($p.ExitCode)" }
+      - name: Claude Code hook answers through the real program
+        shell: pwsh
+        run: |
+          $env:PIKO_HUD_DIR = "$env:RUNNER_TEMP\hud"
+          New-Item -ItemType Directory -Force $env:PIKO_HUD_DIR | Out-Null
+          function Ask([string]$reply) {
+            $info = New-Object System.Diagnostics.ProcessStartInfo "$PWD\out\Piko.exe", "--claude-hook permission"
+            $info.UseShellExecute = $false
+            $info.RedirectStandardInput = $true
+            $info.RedirectStandardOutput = $true
+            if ($reply) { Set-Content "$env:PIKO_HUD_DIR\alive" "" }
+            else { Remove-Item "$env:PIKO_HUD_DIR\alive" -ErrorAction SilentlyContinue }
+            $p = [System.Diagnostics.Process]::Start($info)
+            $p.StandardInput.Write('{"cwd":"C:\\demo","tool_name":"Bash","tool_input":{"command":"echo hi"}}')
+            $p.StandardInput.Close()
+            if ($reply) {
+              $ask = $null
+              for ($i = 0; $i -lt 50 -and -not $ask; $i++) { Start-Sleep -Milliseconds 100; $ask = Get-ChildItem "$env:PIKO_HUD_DIR\ask-*.json" -ErrorAction SilentlyContinue }
+              if (-not $ask) { throw "the hook left no question" }
+              [IO.File]::WriteAllText("$env:PIKO_HUD_DIR\reply-$($ask.BaseName.Substring(4))", $reply)
+            }
+            if (-not $p.WaitForExit(20000)) { $p.Kill(); throw "the hook did not finish" }
+            return $p.StandardOutput.ReadToEnd()
+          }
+          $denied = Ask "deny"
+          if ($denied -notmatch '"behavior":"deny"') { throw "expected a refusal, got: $denied" }
+          $quiet = Ask ""
+          if ($quiet) { throw "with Piko closed the hook must say nothing, got: $quiet" }
       - name: Photograph the screens (made-up data only)
         shell: pwsh
         run: |

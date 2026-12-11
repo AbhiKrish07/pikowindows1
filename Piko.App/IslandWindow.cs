@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Piko.Assistant;
+using Microsoft.UI.Xaml.Media;
 using Piko.Core;
 
 namespace Piko.App;
@@ -35,6 +37,10 @@ sealed class IslandWindow : Window
     readonly Scrubber scrubber;
     readonly Button toggle;
     IslandMode mode = IslandMode.Closed;
+    readonly Grid card = new() { Margin = new Thickness(14, IslandShape.TopHeight, 14, 14), RowSpacing = 7, Visibility = Visibility.Collapsed };
+    /// The rainbow around the sides and bottom while Claude is asking.
+    readonly Border glow = new() { BorderThickness = new Thickness(4, 0, 4, 4), CornerRadius = new CornerRadius(0, 0, 20, 20), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    string asking = "";
     DateTime since = DateTime.MinValue;
 
     public IslandWindow(NowPlaying media, Func<int> pocketCount, Func<string?> reminder)
@@ -83,6 +89,12 @@ sealed class IslandWindow : Window
         var root = new Grid { Background = Parts.Black(), RequestedTheme = ElementTheme.Dark };
         root.Children.Add(closed);
         root.Children.Add(peek);
+        root.Children.Add(card);
+        var ring = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 0) };
+        int[] rainbow = [0x52E5FF, 0x4BFF8A, 0xFFE05A, 0xFF8A3D, 0xFF4DA0, 0xB77BFF, 0x52E5FF];
+        for (var i = 0; i < rainbow.Length; i++) ring.GradientStops.Add(new GradientStop { Color = Draw.Rgb(rainbow[i]), Offset = i / 6.0 });
+        glow.BorderBrush = ring;
+        root.Children.Add(glow);
         Content = root;
 
         handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -121,6 +133,7 @@ sealed class IslandWindow : Window
         // The region starts above the window, so only the bottom corners are round. Windows owns it afterwards.
         SetWindowRgn(handle, CreateRoundRectRgn(0, -radius * 2, width + 1, height + 1, radius * 2, radius * 2), true);
         peek.Visibility = mode == IslandMode.Peek ? Visibility.Visible : Visibility.Collapsed;
+        card.Visibility = glow.Visibility = mode == IslandMode.Ask ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void SetMode(IslandMode next)
@@ -134,7 +147,7 @@ sealed class IslandWindow : Window
     /// Hover for .12 s to peek; leave for .35 s to close.
     void Watch()
     {
-        if (Forced) return;
+        if (Forced || mode == IslandMode.Ask) return;
         GetCursorPos(out var p);
         var (x, width, height) = Frame();
         var inside = p.X >= x && p.X < x + width && p.Y >= 0 && p.Y < height + (int)(12 * Scale);
@@ -143,6 +156,89 @@ sealed class IslandWindow : Window
         else if (since == DateTime.MinValue) since = DateTime.UtcNow;
         else if ((DateTime.UtcNow - since).TotalSeconds >= (inside ? IslandShape.HoverDelay : IslandShape.LeaveDelay)) SetMode(wanted);
         if (mode == IslandMode.Peek) Tick();
+    }
+
+    /// Claude Code's question, or null when none is waiting. The whole request can be read first.
+    public void ShowAsk(Approval? ask, int waiting, Action<string, bool> answer)
+    {
+        if (ask is null)
+        {
+            asking = "";
+            if (mode == IslandMode.Ask) SetMode(IslandMode.Closed);
+            return;
+        }
+        if (ask.Id == asking) return;
+        asking = ask.Id;
+        card.Children.Clear();
+        card.RowDefinitions.Clear();
+        card.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        card.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        card.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        head.Children.Add(new FontIcon { Glyph = "\uE7BA", FontSize = 14, Foreground = new SolidColorBrush(Draw.Rgb(0xFF9F0A)) });
+        var name = Parts.Label(13, true);
+        name.Text = ask.Project.Length > 0 ? ask.Project : "Claude Code";
+        head.Children.Add(name);
+        var tool = Parts.Label(9, true);
+        tool.Text = ask.Tool.ToUpperInvariant();
+        head.Children.Add(new Border { Child = tool, Background = Parts.White(0.14), CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 2, 6, 2) });
+        if (waiting > 1)
+        {
+            var more = Parts.Label(10, opacity: 0.55);
+            more.Text = $"{waiting} waiting";
+            head.Children.Add(more);
+        }
+        card.Children.Add(head);
+
+        var body = new StackPanel { Spacing = 3 };
+        void Code(string text, int colour)
+        {
+            if (text.Length == 0) return;
+            body.Children.Add(new TextBlock
+            {
+                Text = text, FontFamily = new FontFamily("Consolas"), FontSize = 12, TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true, Foreground = new SolidColorBrush(Draw.Rgb(colour)),
+            });
+        }
+        Code(ask.Detail, 0xD9D9D9);
+        Code(ask.Removed.Length > 0 ? "\u2212 " + ask.Removed : "", 0xFF7B7B);
+        Code(ask.Added.Length > 0 ? "+ " + ask.Added : "", 0x5FE39B);
+        var scroll = new Border { Child = new ScrollViewer { Content = body }, Background = Parts.White(0.06), CornerRadius = new CornerRadius(9), Padding = new Thickness(8) };
+        Grid.SetRow(scroll, 1);
+        card.Children.Add(scroll);
+
+        List<Button> buttons = [];
+        Button Make(string title, Windows.UI.Color fill, string reply, bool remember = false)
+        {
+            var button = new Button
+            {
+                Content = title, FontSize = 12, Background = new SolidColorBrush(fill), BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(13), Padding = new Thickness(11, 4, 11, 4), IsEnabled = false,
+            };
+            button.Click += (_, _) => answer(reply, remember);
+            buttons.Add(button);
+            return button;
+        }
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        left.Children.Add(Make("Deny", Draw.Rgb(0xFF453A, 0.35), "deny"));
+        left.Children.Add(Make("Ask in Claude", Draw.White(0.14), "ask"));
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        right.Children.Add(Make("Always this one, until quit", Draw.White(0.14), "allow", true));
+        right.Children.Add(Make("Allow once", Draw.Rgb(0x32D74B, 0.55), "allow"));
+        var row = new Grid();
+        row.Children.Add(left);
+        row.Children.Add(right);
+        Grid.SetRow(row, 2);
+        card.Children.Add(row);
+        SetMode(IslandMode.Ask);
+
+        // A short pause so a click already on its way can't approve something unread.
+        var pause = DispatcherQueue.CreateTimer();
+        pause.Interval = TimeSpan.FromMilliseconds(700);
+        pause.IsRepeating = false;
+        pause.Tick += (_, _) => { foreach (var b in buttons) b.IsEnabled = true; };
+        pause.Start();
     }
 
     /// Screenshots hold a state still.
