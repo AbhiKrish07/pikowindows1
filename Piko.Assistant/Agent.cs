@@ -170,6 +170,21 @@ public static class Tools
             (input, _) => Add(new Item(Kind.Note, Value(input, "text")), "Saved the note."));
     }
 
+    /// Music and ambient mode. None of these can lose anything, so none asks first.
+    public static Tool[] Music(Func<string> playing, Func<string, Task> control, Func<string?, string> ambient) =>
+    [
+        new("now_playing", "What song is playing on this PC.", null, (_, _) => Task.FromResult(new ToolResult(playing()))),
+        new("control_music", "Play or pause, or skip. action is one of: toggle, next, previous.", Tool.Strings(["action"], "action"), async (input, _) =>
+        {
+            var action = Value(input, "action").Trim().ToLowerInvariant();
+            if (action is not ("toggle" or "next" or "previous")) return new ToolResult("action must be toggle, next or previous", true);
+            await control(action);
+            return new ToolResult("Done.");
+        }),
+        new("ambient_mode", "Open ambient mode with synced lyrics. style is optional: classic, stars, wall, cinema, pop-ups, bloom, notebook, tide, widgets or cover.",
+            Tool.Strings([], "style"), (input, _) => Task.FromResult(new ToolResult(ambient(Value(input, "style"))))),
+    ];
+
     public static Tool OpenUrl(Action<Uri> open) => new("open_url", "Open a web address in the default browser.", Tool.Strings(["url"], "url"), (input, _) =>
     {
         if (!Uri.TryCreate(Value(input, "url").Trim(), UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))

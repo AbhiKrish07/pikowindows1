@@ -174,7 +174,7 @@ public partial class App : Application
 
             timer = queue.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(5);
-            timer.Tick += (_, _) => { Sync(); Remind(); };
+            timer.Tick += (_, _) => { Sync(); Remind(); Saver(); };
             timer.Start();
             Listen();
 
@@ -202,6 +202,42 @@ public partial class App : Application
         File.WriteAllText(Path.Combine(data, "smoke.txt"), ok ? "ok" : "the captured memory was not saved");
         shell!.Dispose();
         Environment.Exit(ok ? 0 : 1);
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+    [System.Runtime.InteropServices.DllImport("powrprof.dll")] static extern int CallNtPowerInformation(int level, nint input, int inputSize, out uint state, int outputSize);
+    [System.Runtime.InteropServices.DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+
+    static double IdleSeconds()
+    {
+        var info = new LastInput { Size = 8 };
+        return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.Time) / 1000.0 : 0;
+    }
+
+    /// A video keeping the screen on, a full-screen app or a presentation means someone is watching.
+    static bool ScreenHeld() =>
+        (CallNtPowerInformation(16, 0, 0, out var held, 4) == 0 && (held & 2) != 0)
+        || (SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4);
+
+    DispatcherQueueTimer? saving;
+
+    /// Ambient mode by itself after the chosen idle time; any key or movement puts it away.
+    void Saver()
+    {
+        if (saving is not null || ambient is not null || !SaverRule.ShouldStart(IdleSeconds(), settings.SaverMinutes, ScreenHeld(), inbox?.Asks.Count > 0)) return;
+        ShowAmbient();
+        var since = DateTime.UtcNow;
+        saving = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        saving.Interval = TimeSpan.FromMilliseconds(250);
+        saving.Tick += (_, _) =>
+        {
+            if (ambient is not null && !SaverRule.ShouldEnd(IdleSeconds(), (DateTime.UtcNow - since).TotalSeconds)) return;
+            ambient?.Close();
+            saving?.Stop();
+            saving = null;
+        };
+        saving.Start();
     }
 
     IslandHost Host() => new(store, clips, watcher, ShowAmbient, () => ShowNotes(false), ShowSettings, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude);
@@ -315,7 +351,21 @@ public partial class App : Application
     {
         if (wisp is null)
         {
-            wisp = new WispWindow(store);
+            wisp = new WispWindow(store, Piko.Assistant.Tools.Music(
+                () => media.Any ? $"{media.Title} by {media.Artist}, {(media.Playing ? "playing" : "paused")}" : "Nothing is playing.",
+                action => action == "next" ? media.Next() : action == "previous" ? media.Previous() : media.Toggle(),
+                said =>
+                {
+                    ShowAmbient();
+                    var wanted = (said ?? "").Replace("-", "").Replace(" ", "");
+                    foreach (var style in Enum.GetValues<LyricStyle>())
+                        if (wanted.Equals(Piko.Core.Motion.Title(style).Replace("-", ""), StringComparison.OrdinalIgnoreCase))
+                        {
+                            ambient!.Choose(style);
+                            return $"Ambient mode is open in the {Piko.Core.Motion.Title(style)} style.";
+                        }
+                    return "Ambient mode is open.";
+                }));
             wisp.Closed += (_, _) => wisp = null;
         }
         wisp.Show();

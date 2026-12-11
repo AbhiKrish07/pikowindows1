@@ -617,6 +617,16 @@ Test("clipboard history", () =>
     Equal(1, history.Clips.Count);
 });
 
+Test("Wisp's music tools", () =>
+{
+    var did = new List<string>();
+    var tools = Tools.Music(() => "x", a => { did.Add(a); return Task.CompletedTask; }, s => $"style {s}");
+    True(!tools[1].Run(new JsonObject { ["action"] = "Next" }, default).Result.Failed);
+    True(tools[1].Run(new JsonObject { ["action"] = "delete" }, default).Result.Failed);
+    Same(["next"], did);
+    Equal("style tide", tools[2].Run(new JsonObject { ["style"] = "tide" }, default).Result.Text);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

@@ -11,6 +11,8 @@ sealed class AppSettings
     public bool ShowPet { get; set; } = true;
     public bool ShowIsland { get; set; } = true;
     public bool ClipHistory { get; set; } = true;
+    /// Idle minutes before ambient mode starts by itself; 0 is never.
+    public int SaverMinutes { get; set; } = 3;
     string file = "";
 
     public static AppSettings Load(string folder)
@@ -73,7 +75,14 @@ sealed class SettingsWindow : Window
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PIKO_DATA_DIR")))
             Switch("Start Piko when Windows starts", StartsWithWindows, v => StartsWithWindows = v);
 
-        Head("Screen edge light (applies the next time ambient mode opens)");
+        int[] waits = [0, 1, 3, 5, 10];
+        var saver = new ComboBox { Header = "Screen saver (ambient mode when idle)", MinWidth = 200 };
+        foreach (var m in waits) saver.Items.Add(m == 0 ? "Never" : $"After {m} min");
+        saver.SelectedIndex = Math.Max(0, Array.IndexOf(waits, app.SaverMinutes));
+        saver.SelectionChanged += (_, _) => { app.SaverMinutes = waits[saver.SelectedIndex]; app.Save(); };
+        panel.Children.Add(saver);
+
+        Head("Screen edge light");
         Switch("Edge light", ambient.EdgeLight, v => { ambient.EdgeLight = v; ambient.Save(); });
         var colour = new ComboBox { Header = "Colour", MinWidth = 200 };
         foreach (var c in Enum.GetValues<LightColour>()) colour.Items.Add(c == LightColour.Song ? "Match the song" : c.ToString());

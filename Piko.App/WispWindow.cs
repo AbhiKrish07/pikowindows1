@@ -43,8 +43,11 @@ sealed class WispWindow : Window, IConfirm
     Piko.Assistant.Agent? agent;
     CancellationTokenSource? running;
 
-    public WispWindow(Store store)
+    readonly Tool[] extra;
+
+    public WispWindow(Store store, Tool[] extra)
     {
+        this.extra = extra;
         this.store = store;
         Title = "Wisp";
         foreach (var p in Provider.All) providers.Items.Add(p.Name);
@@ -95,7 +98,7 @@ sealed class WispWindow : Window, IConfirm
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 Path.Combine(home, "Downloads"),
             ], this, Recycle);
-        Tool[] tools = [.. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool];
+        Tool[] tools = [.. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
         var made = new Piko.Assistant.Agent(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel, tools, this,
             Piko.Assistant.Agent.SystemPrompt(DateTime.Now, System.Globalization.CultureInfo.CurrentUICulture.EnglishName));
         made.Status += s => status.Text = s;
