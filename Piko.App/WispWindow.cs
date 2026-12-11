@@ -142,18 +142,26 @@ sealed class WispWindow : Window, IConfirm
 
     bool listening;
 
-    public async Task Talk()
+    /// With a companion, Wisp stays beside the pointer and this window stays out of the way.
+    public async Task Talk(CursorWisp? beside = null)
     {
         if (listening || running is not null) return;
-        if (!Ready) { Describe(); return; }
+        if (!Ready) { Describe(); this.Show(); return; }
         listening = true;
         status.Text = "Listening…";
-        var (said, problem) = await Voice.Listen();
+        beside?.Say("Listening…");
+        var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        var (said, problem) = beside is null ? await Voice.Listen()
+            : await Voice.Hold('V', part => queue.TryEnqueue(() => beside.Say(part)));
         listening = false;
-        if (problem is not null) { status.Text = problem; return; }
+        if (problem is not null) { status.Text = problem; beside?.Say(problem, TimeSpan.FromSeconds(6)); return; }
+        beside?.Say("Thinking…");
         await Send(said, $"You: {said}", own: true);
         var last = chat.Text.LastIndexOf("Wisp: ", StringComparison.Ordinal);
-        if (last >= 0) await Voice.Speak(chat.Text[(last + 6)..]);
+        if (last < 0) return;
+        var answer = chat.Text[(last + 6)..];
+        beside?.Say(answer, TimeSpan.FromSeconds(Math.Clamp(answer.Length / 14.0, 5, 30)));
+        await Voice.Speak(answer);
     }
 
     /// Tokens go to Windows Credential Manager. An empty box leaves what is there.
@@ -184,6 +192,9 @@ sealed class WispWindow : Window, IConfirm
 
     public async Task<bool> Ask(string title, string detail)
     {
+        this.Show();
+        // A window that has never been on screen has nowhere to put a dialog yet.
+        for (var i = 0; i < 40 && root.XamlRoot is null; i++) await Task.Delay(50);
         var dialog = new ContentDialog
         {
             XamlRoot = root.XamlRoot,
@@ -193,7 +204,6 @@ sealed class WispWindow : Window, IConfirm
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close, // Return typed by habit says no.
         };
-        this.Show();
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 

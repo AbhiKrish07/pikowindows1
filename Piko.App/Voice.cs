@@ -28,6 +28,40 @@ static class Voice
         }
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    public static bool Held(char key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+
+    /// Hold the key and talk, as on the Mac. A quick tap listens for one sentence instead.
+    public static async Task<(string Text, string? Problem)> Hold(char key, Action<string> heard)
+    {
+        var began = DateTime.UtcNow;
+        try
+        {
+            player?.Pause();
+            using var recognizer = new SpeechRecognizer();
+            var ready = await recognizer.CompileConstraintsAsync();
+            if (ready.Status != SpeechRecognitionResultStatus.Success) return ("", $"Speech isn't ready ({ready.Status}).");
+            if (!Held(key) && DateTime.UtcNow - began < TimeSpan.FromSeconds(1.5)) return await Listen();
+            var said = new List<string>();
+            var session = recognizer.ContinuousRecognitionSession;
+            session.ResultGenerated += (_, e) => { lock (said) said.Add(e.Result.Text); };
+            recognizer.HypothesisGenerated += (_, e) => heard(e.Hypothesis.Text);
+            await session.StartAsync();
+            // Two minutes at most, in case a release is missed.
+            while (Held(key) && DateTime.UtcNow - began < TimeSpan.FromMinutes(2)) await Task.Delay(50);
+            await session.StopAsync();
+            lock (said)
+            {
+                var text = string.Join(' ', said).Trim();
+                return text.Length > 0 ? (text, null) : ("", "I didn't catch that.");
+            }
+        }
+        catch (Exception e)
+        {
+            return ("", $"Windows wouldn't listen. Check Settings, Privacy, Speech and Microphone. ({e.Message})");
+        }
+    }
+
     public static async Task Speak(string text)
     {
         try

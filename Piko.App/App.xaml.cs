@@ -161,7 +161,7 @@ public partial class App : Application
             if (!shell.Hotkey('O', () => ShowNotes(true))) taken.Add("Ctrl+Alt+O");
             if (!shell.Hotkey('N', ShowSticky)) taken.Add("Ctrl+Alt+N");
             if (!shell.Hotkey(' ', ShowWisp)) taken.Add("Ctrl+Alt+Space");
-            if (!shell.Hotkey('V', async () => { ShowWisp(); await wisp!.Talk(); })) taken.Add("Ctrl+Alt+V");
+            if (!shell.Hotkey('V', HoldToTalk)) taken.Add("Ctrl+Alt+V");
             if (taken.Count > 0) shell.Notify("Shortcut in use", $"Another app has {string.Join(" and ", taken)}. Use the Piko icon instead.");
             if (store.LastError is { } error) shell.Notify("Piko", error);
 
@@ -445,6 +445,10 @@ public partial class App : Application
             await Hold("pocket");
             notes!.Select(store.Items.First(i => i.Kind == Kind.Note && i.Text.StartsWith("Lantern")).Id);
             await Hold("pocket-page");
+            beside = new CursorWisp();
+            beside.Say("Your next thing is badminton practice at 3:04 PM.");
+            await Hold("wisp-beside");
+            beside.Hide();
             ShowSticky();
             await Hold("sticky");
             sticky!.Close();
@@ -469,6 +473,22 @@ public partial class App : Application
 
     void ShowWisp()
     {
+        MakeWisp();
+        wisp!.Show();
+    }
+
+    CursorWisp? beside;
+
+    /// Hold Ctrl+Alt+V, say it, let go.
+    async void HoldToTalk()
+    {
+        MakeWisp();
+        beside ??= new CursorWisp();
+        await wisp!.Talk(beside);
+    }
+
+    void MakeWisp()
+    {
         if (wisp is null)
         {
             wisp = new WispWindow(store, routines, [browser.Tool(() => island!.Open(IslandTab.Web)), .. Piko.Assistant.Tools.Music(
@@ -488,7 +508,6 @@ public partial class App : Application
                 })]);
             wisp.Closed += (_, _) => wisp = null;
         }
-        wisp.Show();
     }
 
     async void CheckForUpdates()
@@ -576,6 +595,7 @@ public partial class App : Application
         desktop?.Dispose();
         sounds?.Dispose();
         sticky?.Close();
+        beside?.Close();
         island?.Close();
         wisp?.Close();
         Sync();
