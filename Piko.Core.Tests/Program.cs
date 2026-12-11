@@ -670,6 +670,41 @@ Test("memory, routines and file search", () =>
     True(hits[0].Path.EndsWith("plan.md"));
 });
 
+Test("agent usage and job plans", () =>
+{
+    var claude = Temp();
+    var codex = Temp();
+    var now = DateTimeOffset.UtcNow;
+    var t = now.AddMinutes(-5).ToString("o");
+    var reply = """{"cwd":"/a/proj","timestamp":"TIME","message":{"id":"m1","model":"claude-x","usage":{"input_tokens":10,"cache_read_input_tokens":999,"output_tokens":5}}}""".Replace("TIME", t);
+    File.WriteAllText(Path.Combine(claude, "s.jsonl"), reply + "\n" + reply + "\n");
+    File.WriteAllText(Path.Combine(codex, "c.jsonl"), """{"timestamp":"TIME","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":3,"total_tokens":103}},"rate_limits":{"primary":{"used_percent":61.5,"window_minutes":300,"resets_in_seconds":3600}}}}""".Replace("TIME", t) + "\n");
+    var usage = AgentUsage.Scan(claude, codex, now);
+    Equal(78L, usage.Tokens.Sum(u => u.Tokens));
+    Equal("Session · 5h", usage.Limits[0].Window);
+    Equal("proj", usage.Live.Single(l => l.Agent == "Claude").Project);
+    Equal(78L, AgentUsage.Buckets(usage.Tokens, now)[23].Values.Sum());
+    Equal("1h 0m", AgentUsage.ResetText(now.AddSeconds(3601), now));
+
+    var agents = new HashSet<string> { "claude" };
+    Equal(2, Coders.Parse("""ok {"steps":[{"id":1,"agent":"claude","task":"a"},{"id":2,"agent":"claude","task":"b","deps":[1,5]}]}""", agents)!.Count);
+    True(Coders.Parse("""{"steps":[{"id":1,"agent":"rm","task":"a"}]}""", agents) is null);
+    True(!Coders.SafeFolder(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+    True(Coders.SafeFolder(claude));
+});
+
+Test("background jobs", () =>
+{
+    var jobs = new Jobs();
+    var gate = new TaskCompletionSource<ToolResult>();
+    for (var i = 0; i < 3; i++) jobs.Start("j", (_, _) => gate.Task);
+    True(jobs.Start("too many", (_, _) => gate.Task).StartsWith("Three"));
+    Equal(3, jobs.All.Count);
+    gate.SetResult(new ToolResult("fine"));
+    SpinWait.SpinUntil(() => jobs.All.All(j => j.Done), 2000);
+    True(jobs.All.All(j => j.Status == "Done"));
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

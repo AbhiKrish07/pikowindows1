@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Piko.Assistant;
 using Piko.Core;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -10,7 +11,7 @@ namespace Piko.App;
 enum IslandTab { Home, Shelf, Clips, Agents }
 
 /// What the open island reaches in the rest of the app.
-sealed record IslandHost(Store Store, ClipHistory Clips, ClipWatcher Watcher, Action Ambient, Action Pocket, Action Settings, Func<bool> ClaudeConnected, Action ToggleClaude, Func<Task<List<AgentChange>>> Changes);
+sealed record IslandHost(Store Store, ClipHistory Clips, ClipWatcher Watcher, Action Ambient, Action Pocket, Action Settings, Func<bool> ClaudeConnected, Action ToggleClaude, Func<Task<List<AgentChange>>> Changes, Func<Task<Usage>> Usage, Jobs Jobs, Func<string> Folder, Action ChooseFolder, Action<string> RunJob);
 
 /// The open island: Home, File shelf, Recent copies and Agents.
 sealed partial class IslandWindow
@@ -22,6 +23,8 @@ sealed partial class IslandWindow
     string clipFilter = "Recent", clipQuery = "";
     IslandHost? host;
     List<AgentChange>? changes;
+    Usage? usage;
+    string goal = "";
     string openChange = "";
     bool scanning;
 
@@ -307,7 +310,11 @@ sealed partial class IslandWindow
     {
         if (scanning) return;
         scanning = true;
-        try { changes = await host!.Changes(); }
+        try
+        {
+            changes = await host!.Changes();
+            usage = await host.Usage();
+        }
         finally { scanning = false; }
         if (tab == IslandTab.Agents) Refresh();
     }
@@ -324,6 +331,9 @@ sealed partial class IslandWindow
         button.HorizontalAlignment = HorizontalAlignment.Right;
         top.Children.Add(button);
         panel.Children.Add(Tile(top));
+        panel.Children.Add(Tile(Running()));
+        if (usage is { Limits.Count: > 0 }) panel.Children.Add(Tile(Limits(usage.Limits)));
+        panel.Children.Add(Tile(Chart()));
 
         var list = new StackPanel { Spacing = 5 };
         var all = changes ?? [];
@@ -339,7 +349,123 @@ sealed partial class IslandWindow
         if (all.Count == 0) list.Children.Add(Words(changes is null ? "Looking\u2026" : "No files changed by Claude Code in the last day.", 11, false, 0.55));
         foreach (var change in all) list.Children.Add(Row(change));
         panel.Children.Add(Tile(list));
-        return new ScrollViewer { Content = panel };
+        var whole = new Grid { RowSpacing = 8 };
+        whole.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        whole.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        whole.Children.Add(new ScrollViewer { Content = panel });
+        var footer = JobEntry();
+        Grid.SetRow(footer, 1);
+        whole.Children.Add(footer);
+        return whole;
+    }
+
+    StackPanel Running()
+    {
+        var list = new StackPanel { Spacing = 4 };
+        list.Children.Add(Words("Running now", 11, true, 0.6));
+        foreach (var job in host!.Jobs.All.Take(4))
+        {
+            var line = new Grid();
+            var words = Words($"{job.Goal}  \u00B7  {job.Status}", 12);
+            words.MaxWidth = 500;
+            words.HorizontalAlignment = HorizontalAlignment.Left;
+            words.VerticalAlignment = VerticalAlignment.Center;
+            ToolTipService.SetToolTip(words, job.Done ? job.Result : job.Status);
+            line.Children.Add(words);
+            if (!job.Done)
+            {
+                var cancel = Chip("Cancel", false, () => host.Jobs.Cancel(job));
+                cancel.HorizontalAlignment = HorizontalAlignment.Right;
+                line.Children.Add(cancel);
+            }
+            list.Children.Add(line);
+        }
+        var live = usage?.Live ?? [];
+        foreach (var s in live.Take(3))
+            list.Children.Add(Words($"\u25CF {s.Agent}  {s.Project}  \u00B7  {(DateTimeOffset.UtcNow - s.Touched < TimeSpan.FromSeconds(25) ? "Working" : $"{(int)(DateTimeOffset.UtcNow - s.Touched).TotalMinutes} min ago")}", 12));
+        if (live.Count == 0 && host.Jobs.All.Count == 0) list.Children.Add(Words("Nothing running. Start Claude Code or give your agents a job below.", 11, false, 0.55));
+        return list;
+    }
+
+    static StackPanel Limits(List<AgentLimit> limits)
+    {
+        var list = new StackPanel { Spacing = 5 };
+        foreach (var l in limits)
+        {
+            var colour = new SolidColorBrush(Draw.Rgb(l.Used >= 90 ? 0xFF5D5D : l.Used >= 60 ? 0xFFD25A : 0x4BE38A));
+            var line = new Grid();
+            line.Children.Add(Words($"{l.Agent} \u00B7 {l.Window}", 12));
+            var right = Words($"{(int)l.Used}%   {(l.Resets is { } r ? AgentUsage.ResetText(r, DateTimeOffset.UtcNow) : "")}", 11, true);
+            right.Foreground = colour;
+            right.HorizontalAlignment = HorizontalAlignment.Right;
+            line.Children.Add(right);
+            list.Children.Add(line);
+            list.Children.Add(new ProgressBar { Value = l.Used, Foreground = colour });
+        }
+        return list;
+    }
+
+    StackPanel Chart()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var use = usage?.Tokens ?? [];
+        var hours = AgentUsage.Buckets(use, now);
+        var top = Math.Max(1, hours.Max(h => h.Values.Sum()));
+        var models = use.GroupBy(u => u.Model).OrderByDescending(g => g.Sum(u => u.Tokens)).Select(g => g.Key).ToList();
+        int[] colours = [0xD97757, 0x52E5FF, 0xB78CFF, 0x4BE38A, 0xFFD25A];
+        var panel = new StackPanel { Spacing = 6 };
+        static string Short(long n) => n >= 1_000_000 ? $"{n / 1e6:0.0}M" : n >= 1000 ? $"{n / 1000}k" : n.ToString();
+        var head = new Grid();
+        head.Children.Add(Words("Token usage", 12, true));
+        var total = Words($"24h \u00B7 {Short(use.Sum(u => u.Tokens))} tok", 10, false, 0.55);
+        total.HorizontalAlignment = HorizontalAlignment.Right;
+        head.Children.Add(total);
+        panel.Children.Add(head);
+        var key = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        for (var i = 0; i < Math.Min(4, models.Count); i++)
+        {
+            var name = Words("\u25CF " + models[i].Replace("claude-", ""), 10);
+            name.Foreground = new SolidColorBrush(Draw.Rgb(colours[i % colours.Length]));
+            key.Children.Add(name);
+        }
+        panel.Children.Add(key);
+        var bars = new Grid { Height = 70, ColumnSpacing = 2 };
+        for (var hour = 0; hour < 24; hour++)
+        {
+            bars.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
+            for (var i = 0; i < models.Count; i++)
+                if (hours[hour].TryGetValue(models[i], out var n))
+                    stack.Children.Add(new Border { Height = Math.Max(1.5, 70.0 * n / top), Background = new SolidColorBrush(Draw.Rgb(colours[i % colours.Length])) });
+            Grid.SetColumn(stack, hour);
+            bars.Children.Add(stack);
+        }
+        panel.Children.Add(bars);
+        if (use.Count == 0) panel.Children.Add(Words("No Claude Code or Codex use in the last day.", 11, false, 0.55));
+        return panel;
+    }
+
+    Grid JobEntry()
+    {
+        var row = new Grid { ColumnSpacing = 6 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var entry = new TextBox { PlaceholderText = "Give your agents a job\u2026", Text = goal, FontSize = 12, MinHeight = 30 };
+        entry.TextChanged += (_, _) => goal = entry.Text;
+        entry.KeyDown += (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.Enter || goal.Trim().Length == 0) return;
+            var send = goal.Trim();
+            goal = entry.Text = "";
+            host!.RunJob(send);
+        };
+        row.Children.Add(entry);
+        var folder = host!.Folder();
+        var choose = Chip(folder.Length == 0 ? "Choose folder\u2026" : Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)), false, host.ChooseFolder);
+        ToolTipService.SetToolTip(choose, folder.Length == 0 ? "Where the agents may work" : folder);
+        Grid.SetColumn(choose, 1);
+        row.Children.Add(choose);
+        return row;
     }
 
     UIElement Row(AgentChange change)

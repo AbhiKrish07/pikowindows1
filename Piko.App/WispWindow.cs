@@ -114,6 +114,13 @@ sealed class WispWindow : Window, IConfirm
         return made;
     }
 
+    public Task<ToolResult> Orchestrate(string goal, string folder, Action<string> progress, CancellationToken stop)
+    {
+        var records = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Piko Context", "Runs");
+        var model = Ready ? new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)) : null;
+        return Coders.Orchestrate(goal, folder, model, Chosen.DefaultModel, this, records, progress, stop);
+    }
+
     static void Recycle(string path)
     {
         using var shell = new RecycleOperation();

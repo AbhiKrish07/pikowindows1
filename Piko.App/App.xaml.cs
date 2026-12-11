@@ -14,6 +14,7 @@ public partial class App : Application
     NotesWindow? notes;
     WispWindow? wisp;
     Routines routines = null!;
+    readonly Jobs jobs = new();
     DateTime routinesChecked;
     IslandWindow? island;
     AmbientWindow? ambient;
@@ -167,6 +168,12 @@ public partial class App : Application
             island = new IslandWindow(media, () => store.Items.Count, NextReminder);
             island.Connect(Host());
             island.Activate();
+            jobs.Changed += () => island.Refresh();
+            jobs.Finished += job =>
+            {
+                store.Add(new Item(Kind.Note, $"Agent job {(job.Failed ? "stopped" : "finished")}: {job.Goal}\n{job.Result}"));
+                shell?.Notify(job.Failed ? "Agent stopped" : "Agent finished", job.Goal);
+            };
             Apply();
             if (!smoke)
             {
@@ -259,7 +266,37 @@ public partial class App : Application
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
 
     IslandHost Host() => new(store, clips, watcher, ShowAmbient, () => ShowNotes(false), ShowSettings, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude,
-        () => Task.Run(() => AgentChanges.Scan(ClaudeProjects, DateTimeOffset.Now)));
+        () => Task.Run(() => AgentChanges.Scan(ClaudeProjects, DateTimeOffset.Now)),
+        () => Task.Run(() => AgentUsage.Scan(ClaudeProjects, CodexSessions, DateTimeOffset.UtcNow)), jobs, () => settings.AgentFolder, ChooseFolder, RunJob);
+
+    string CodexSessions => Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is { Length: > 0 } test
+        ? Path.Combine(test, "codex-sessions")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "sessions");
+
+    async void ChooseFolder()
+    {
+        var picker = new Windows.Storage.Pickers.FolderPicker();
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(island!));
+        island!.Forced = true; // the picker takes the focus
+        try
+        {
+            if (await picker.PickSingleFolderAsync() is { } folder && Coders.SafeFolder(folder.Path))
+            {
+                settings.AgentFolder = folder.Path;
+                settings.Save();
+            }
+        }
+        finally { island.Forced = false; }
+        island.Open(IslandTab.Agents);
+    }
+
+    /// The agents run only after the plan has been shown and allowed, in Wisp's window.
+    void RunJob(string goal)
+    {
+        ShowWisp();
+        jobs.Start(goal, (job, progress) => wisp!.Orchestrate(goal, settings.AgentFolder, progress, job.Stop.Token));
+    }
 
     /// Shows or hides the pet and the island as the settings say.
     void Apply()

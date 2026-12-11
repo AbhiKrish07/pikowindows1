@@ -12,6 +12,8 @@ sealed class AppSettings
     public bool ShowIsland { get; set; } = true;
     public bool ClipHistory { get; set; } = true;
     /// Idle minutes before ambient mode starts by itself; 0 is never.
+    /// Where coding agents may work. Empty until the person chooses.
+    public string AgentFolder { get; set; } = "";
     public int SaverMinutes { get; set; } = 3;
     string file = "";
 
