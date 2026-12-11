@@ -204,7 +204,7 @@ sealed partial class IslandWindow
     {
         var panel = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         var time = DateTime.UtcNow - callSince;
-        var title = Words($"{call ?? "No call"}  ·  {(int)time.TotalMinutes:00}:{time.Seconds:00}", 18, true);
+        var title = Words(call is null ? "No call" : $"{call}  ·  {(int)time.TotalMinutes:00}:{time.Seconds:00}", 18, true);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         panel.Children.Add(title);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
