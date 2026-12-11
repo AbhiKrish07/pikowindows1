@@ -732,6 +732,16 @@ Test("page styling", () =>
     True(Markup.Toggle("plain", 2) is null);
 });
 
+Test("widget helpers", () =>
+{
+    Equal("Zoom", Widgets.CallApp(@"C:#Program Files#Zoom#bin#Zoom.exe"));
+    Equal("Teams", Widgets.CallApp("MSTeams_8wekyb3d8bbwe"));
+    var december = Widgets.Month(2026, 12); // starts on a Tuesday
+    Equal(0, december[0]);
+    Equal(1, december[1]);
+    Equal(32, december.Count);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

@@ -63,6 +63,10 @@ sealed partial class IslandWindow : Window
         closed.Children.Add(smallCover);
         closed.Children.Add(equalizer);
         closed.Children.Add(count);
+        notice.HorizontalAlignment = HorizontalAlignment.Center;
+        notice.VerticalAlignment = VerticalAlignment.Center;
+        notice.MaxWidth = 350;
+        closed.Children.Add(notice);
 
         toggle = Parts.Round(Parts.Play, "Play or pause", 17 * 1.3, media.Toggle);
         var transport = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(-10, 0, 0, 0) };
@@ -126,9 +130,19 @@ sealed partial class IslandWindow : Window
     double Scale => GetDpiForWindow(handle) / 96.0;
 
     /// The Agents tab is narrower and taller, as on the Mac.
-    (double Width, double Height, double Radius) Shape =>
-        mode != IslandMode.Open ? IslandShape.Size(mode)
-        : tab == IslandTab.Agents ? (640, 38 + 520, 28) : tab == IslandTab.Web ? (900, 38 + 540, 28) : IslandShape.Size(mode);
+    (double Width, double Height, double Radius) Shape
+    {
+        get
+        {
+            if (Noticing) return (460, IslandShape.TopHeight + 7, 12);
+            if (mode != IslandMode.Open) return IslandShape.Size(mode);
+            if (tab == IslandTab.Agents) return (640, 38 + 520, 28);
+            if (tab == IslandTab.Web) return (900, 38 + 540, 28);
+            var rows = tab == IslandTab.Home && host is not null ? Math.Max(1, (host.Widgets().Count + 2) / 3) : 1;
+            var (width, height, radius) = IslandShape.Size(mode);
+            return (width, height + 169 * (rows - 1), radius);
+        }
+    }
 
     (int X, int Width, int Height) Frame()
     {
@@ -275,6 +289,8 @@ sealed partial class IslandWindow : Window
         equalizer.Set(media.Playing);
         count.Visibility = media.Any ? Visibility.Collapsed : Visibility.Visible;
         count.Text = pocketCount().ToString();
+        notice.Visibility = Noticing ? Visibility.Visible : Visibility.Collapsed;
+        if (Noticing) count.Visibility = Visibility.Collapsed;
         title.Text = media.Any ? media.Title : "Nothing playing";
         // The song on the Home tab, without rebuilding the box someone may be typing in.
         if (tab == IslandTab.Home && mode == IslandMode.Open && lastSong != media.Title + media.Playing) Refresh();

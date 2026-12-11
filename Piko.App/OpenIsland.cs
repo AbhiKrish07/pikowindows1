@@ -8,10 +8,10 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace Piko.App;
 
-enum IslandTab { Home, Shelf, Clips, Agents, Web }
+enum IslandTab { Home, Shelf, Clips, Agents, Web, Call }
 
 /// What the open island reaches in the rest of the app.
-sealed record IslandHost(Store Store, ClipHistory Clips, ClipWatcher Watcher, Action Ambient, Action Pocket, Action Settings, Func<bool> ClaudeConnected, Action ToggleClaude, Func<Task<List<AgentChange>>> Changes, Func<Task<Usage>> Usage, Jobs Jobs, Func<string> Folder, Action ChooseFolder, Action<string> RunJob, UIElement Web);
+sealed record IslandHost(Store Store, ClipHistory Clips, ClipWatcher Watcher, Action Ambient, Action Pocket, Action Settings, Func<bool> ClaudeConnected, Action ToggleClaude, Func<Task<List<AgentChange>>> Changes, Func<Task<Usage>> Usage, Jobs Jobs, Func<string> Folder, Action ChooseFolder, Action<string> RunJob, UIElement Web, Func<List<string>> Widgets, Func<List<string>> Quick, Func<string> City);
 
 /// The open island: Home, File shelf, Recent copies and Agents.
 sealed partial class IslandWindow
@@ -128,12 +128,14 @@ sealed partial class IslandWindow
         }
         tabs.Children.Add(Chip("Agents", tab == IslandTab.Agents, () => Open(IslandTab.Agents)));
         tabs.Children.Add(Chip("Web", tab == IslandTab.Web, () => Open(IslandTab.Web)));
+        if (call is not null) tabs.Children.Add(Chip("Call", tab == IslandTab.Call, () => Open(IslandTab.Call)));
         // The page stays put; rebuilding it would lose what is being typed.
         if (tab == IslandTab.Web && body.Children.Count == 1 && body.Children[0] == host.Web) return;
         body.Children.Clear();
         body.Children.Add(tab switch
         {
             IslandTab.Web => host.Web,
+            IslandTab.Call => Call(),
             IslandTab.Home => Home(),
             IslandTab.Shelf => Shelf(),
             IslandTab.Clips => Recent(),
@@ -141,12 +143,27 @@ sealed partial class IslandWindow
         });
     }
 
+    /// The chosen widgets, three to a row.
     UIElement Home()
     {
-        var row = new Grid { ColumnSpacing = 7 };
-        foreach (var width in new[] { 330.0, 0, 130 })
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = width == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(width) });
+        var chosen = host!.Widgets();
+        var grid = new Grid { ColumnSpacing = 7, RowSpacing = 7 };
+        for (var i = 0; i < 3; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(i == 0 && chosen.Count > 0 && chosen[0] == "music" ? 330 : 1, i == 0 && chosen.Count > 0 && chosen[0] == "music" ? GridUnitType.Pixel : GridUnitType.Star) });
+        for (var i = 0; i < chosen.Count; i++)
+        {
+            if (i % 3 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(162) });
+            var inside = chosen[i] switch { "music" => Music(), "tasks" => TaskTile(), "clock" => Clock(), var other => Extra(other) };
+            if (inside is null) continue;
+            var tile = Tile(inside);
+            Grid.SetColumn(tile, i % 3);
+            Grid.SetRow(tile, i / 3);
+            grid.Children.Add(tile);
+        }
+        return grid;
+    }
 
+    UIElement Music()
+    {
         var cover = Parts.Cover();
         Parts.Fill(cover, media, 100);
         var song = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Width = 190 };
@@ -160,8 +177,11 @@ sealed partial class IslandWindow
         var music = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         music.Children.Add(cover);
         music.Children.Add(song);
-        row.Children.Add(Tile(music));
+        return music;
+    }
 
+    UIElement TaskTile()
+    {
         var list = new StackPanel { Spacing = 2 };
         list.Children.Add(Words("Tasks", 13, true));
         var open = host!.Store.Items.Where(i => i.Kind == Kind.Reminder && !i.Done).OrderBy(i => i.Due ?? DateTimeOffset.MaxValue).Take(3).ToList();
@@ -184,10 +204,11 @@ sealed partial class IslandWindow
         var tasks = new Grid();
         tasks.Children.Add(list);
         tasks.Children.Add(add);
-        var second = Tile(tasks);
-        Grid.SetColumn(second, 1);
-        row.Children.Add(second);
+        return tasks;
+    }
 
+    static UIElement Clock()
+    {
         var clock = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 2 };
         foreach (var (text, size, opacity) in new[] { (DateTime.Now.ToString("t"), 23.0, 1.0), (DateTime.Now.ToString("dddd"), 12, 1), (DateTime.Now.ToString("d MMMM"), 11, 0.55) })
         {
@@ -195,10 +216,7 @@ sealed partial class IslandWindow
             line.HorizontalAlignment = HorizontalAlignment.Center;
             clock.Children.Add(line);
         }
-        var third = Tile(clock);
-        Grid.SetColumn(third, 2);
-        row.Children.Add(third);
-        return row;
+        return clock;
     }
 
     static ScrollViewer Sideways(StackPanel cards) => new()

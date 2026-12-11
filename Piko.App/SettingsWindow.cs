@@ -15,6 +15,11 @@ sealed class AppSettings
     /// Where coding agents may work. Empty until the person chooses.
     public string AgentFolder { get; set; } = "";
     public int Theme { get; set; }
+    public List<string> Widgets { get; set; } = ["music", "tasks", "clock"];
+    /// Addresses or programs for the Quick access widget.
+    public List<string> Quick { get; set; } = [];
+    /// Only sent to the weather service, and only if filled in.
+    public string City { get; set; } = "";
     public int SaverMinutes { get; set; } = 3;
     string file = "";
 
@@ -101,6 +106,25 @@ sealed class SettingsWindow : Window
         panel.Children.Add(colour);
         Slide("Thickness", ambient.LightWidth, 2, 16, v => { ambient.LightWidth = v; ambient.Save(); });
         Slide("Movement", ambient.LightSpeed, 0, 3, v => { ambient.LightSpeed = v; ambient.Save(); });
+
+        Head("Island widgets");
+        foreach (var (id, title) in Piko.Core.Widgets.All)
+        {
+            var box = new CheckBox { Content = title, IsChecked = app.Widgets.Contains(id), MinHeight = 24 };
+            box.Click += (_, _) =>
+            {
+                app.Widgets.Remove(id);
+                if (box.IsChecked == true) app.Widgets.Add(id);
+                app.Save();
+            };
+            panel.Children.Add(box);
+        }
+        var quick = new TextBox { Header = "Quick access (one address or program per line)", AcceptsReturn = true, Height = 90, Text = string.Join("\r", app.Quick) };
+        quick.LostFocus += (_, _) => { app.Quick = quick.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(); app.Save(); };
+        panel.Children.Add(quick);
+        var city = new TextBox { Header = "City for the weather widget (sent to open-meteo.com)", Text = app.City };
+        city.LostFocus += (_, _) => { app.City = city.Text.Trim(); app.Save(); };
+        panel.Children.Add(city);
 
         Head("Lyrics");
         Switch("Lyrics on the desktop", ambient.DesktopLyrics, v => { ambient.DesktopLyrics = v; ambient.Save(); applied(); });

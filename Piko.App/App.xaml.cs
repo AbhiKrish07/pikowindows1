@@ -181,6 +181,7 @@ public partial class App : Application
             {
                 store.Add(new Item(Kind.Note, $"Agent job {(job.Failed ? "stopped" : "finished")}: {job.Goal}\n{job.Result}"));
                 shell?.Notify(job.Failed ? "Agent stopped" : "Agent finished", job.Goal);
+                island.Notice(job.Failed ? "Agent stopped" : "Agent finished");
             };
             Apply();
             if (!smoke)
@@ -192,7 +193,7 @@ public partial class App : Application
 
             timer = queue.CreateTimer();
             timer.Interval = TimeSpan.FromSeconds(5);
-            timer.Tick += (_, _) => { Sync(); Remind(); Saver(); Scheduled(); };
+            timer.Tick += (_, _) => { Sync(); Remind(); Saver(); Scheduled(); island?.Observe(); };
             timer.Start();
             Listen();
 
@@ -275,7 +276,8 @@ public partial class App : Application
 
     IslandHost Host() => new(store, clips, watcher, ShowAmbient, () => ShowNotes(false), ShowSettings, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude,
         () => Task.Run(() => AgentChanges.Scan(ClaudeProjects, DateTimeOffset.Now)),
-        () => Task.Run(() => AgentUsage.Scan(ClaudeProjects, CodexSessions, DateTimeOffset.UtcNow)), jobs, () => settings.AgentFolder, ChooseFolder, RunJob, browser.View);
+        () => Task.Run(() => AgentUsage.Scan(ClaudeProjects, CodexSessions, DateTimeOffset.UtcNow)), jobs, () => settings.AgentFolder, ChooseFolder, RunJob, browser.View,
+        () => settings.Widgets, () => settings.Quick, () => settings.City);
 
     string CodexSessions => Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is { Length: > 0 } test
         ? Path.Combine(test, "codex-sessions")

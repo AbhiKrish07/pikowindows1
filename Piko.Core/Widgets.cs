@@ -1,0 +1,59 @@
+using System.Text.Json;
+
+namespace Piko.Core;
+
+/// The parts of the island's widgets that don't need Windows.
+public static class Widgets
+{
+    /// In the Mac's order; the first three are on by default.
+    public static readonly (string Id, string Title)[] All =
+    [
+        ("music", "Music"), ("tasks", "Tasks"), ("clock", "Clock"), ("today", "Today"), ("note", "Quick note"), ("focus", "Focus timer"),
+        ("files", "Files"), ("recent", "Recent saves"), ("history", "Copy history"), ("apps", "Quick access"), ("system", "This PC"),
+        ("weather", "Weather"), ("month", "Month"), ("analog", "Analog clock"),
+    ];
+
+    /// The days of a month as calendar cells, Monday first; 0 is an empty cell.
+    public static List<int> Month(int year, int month)
+    {
+        var lead = ((int)new DateTime(year, month, 1).DayOfWeek + 6) % 7;
+        return [.. Enumerable.Repeat(0, lead), .. Enumerable.Range(1, DateTime.DaysInMonth(year, month))];
+    }
+
+    /// "Zoom" from the registry's name for the app using the microphone.
+    public static string CallApp(string key)
+    {
+        var name = key.Split('#')[^1];
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        else name = name.Split('_')[0].Split('.')[^1];
+        return name.Length == 0 ? "A call" : name.ToLowerInvariant() switch
+        {
+            "ms-teams" or "msteams" => "Teams",
+            "chrome" or "msedge" or "firefox" or "brave" => "Browser call",
+            _ => char.ToUpperInvariant(name[0]) + name[1..],
+        };
+    }
+
+    static string Describe(int code) => code switch
+    {
+        0 => "Clear", 1 or 2 => "Partly cloudy", 3 => "Cloudy", 45 or 48 => "Fog", >= 51 and <= 57 => "Drizzle",
+        >= 61 and <= 67 => "Rain", >= 71 and <= 77 => "Snow", >= 80 and <= 82 => "Showers", >= 95 => "Thunderstorm", _ => "—",
+    };
+
+    /// Today's weather for a city from open-meteo, which needs no account. Only the city name is sent.
+    public static async Task<(string Place, string Now)?> Weather(HttpClient http, string city)
+    {
+        try
+        {
+            using var found = JsonDocument.Parse(await http.GetStringAsync($"https://geocoding-api.open-meteo.com/v1/search?count=1&name={Uri.EscapeDataString(city)}"));
+            var place = found.RootElement.GetProperty("results")[0];
+            var invariant = System.Globalization.CultureInfo.InvariantCulture;
+            var url = string.Create(invariant, $"https://api.open-meteo.com/v1/forecast?latitude={place.GetProperty("latitude").GetDouble()}&longitude={place.GetProperty("longitude").GetDouble()}&current=temperature_2m,weather_code");
+            using var weather = JsonDocument.Parse(await http.GetStringAsync(url));
+            var current = weather.RootElement.GetProperty("current");
+            return (place.GetProperty("name").GetString()!,
+                $"{Math.Round(current.GetProperty("temperature_2m").GetDouble())}°  {Describe(current.GetProperty("weather_code").GetInt32())}");
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or IndexOutOfRangeException or InvalidOperationException) { return null; }
+    }
+}
