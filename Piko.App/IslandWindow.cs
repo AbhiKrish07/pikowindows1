@@ -130,7 +130,9 @@ sealed partial class IslandWindow : Window
     double Scale => GetDpiForWindow(handle) / 96.0;
 
     /// The Agents tab is narrower and taller, as on the Mac.
-    List<List<string>> HomeRows() => Widgets.Rows(host!.Widgets(), (screenArea.Width > 0 ? screenArea.Width : GetSystemMetrics(0)) / Scale - 40);
+    double Widest => (screenArea.Width > 0 ? screenArea.Width : GetSystemMetrics(0)) / Scale - 40;
+
+    List<List<string>> HomeRows() => Widgets.Rows(host!.Widgets(), Widest);
 
     (double Width, double Height, double Radius) Shape
     {
@@ -148,7 +150,8 @@ sealed partial class IslandWindow : Window
             if (tab != IslandTab.Home || host is null) return (width, height, radius);
             var rows = HomeRows();
             if (rows.Count == 0) return (width, height, radius);
-            return (Math.Max(620, rows.Max(Widgets.Total)), height + 169 * (rows.Count - 1), radius);
+            var shrunk = rows.Sum(r => 162 * (1 - Widgets.Fit(r, Widest)));
+            return (Math.Max(620, rows.Max(r => Widgets.Total(r) * Widgets.Fit(r, Widest))), height + 169 * (rows.Count - 1) - shrunk, radius);
         }
     }
 

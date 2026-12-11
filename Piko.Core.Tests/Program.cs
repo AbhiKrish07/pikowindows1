@@ -732,6 +732,15 @@ Test("page styling", () =>
     True(Markup.Toggle("plain", 2) is null);
 });
 
+Test("page marks hide except where you type", () =>
+{
+    var text = "Trip\n## Day one\nsome **bold**\n```\ncode\n```";
+    string Out(int cursor) => string.Join("|", Markup.Hidden(text, cursor).Select(m => text.Substring(m.Start, m.Length)));
+    Equal("## |**|**", Out(-1));
+    Equal("**|**", Out(text.IndexOf("Day")));
+    Equal("## ", Out(text.IndexOf("bold")));
+});
+
 Test("widget helpers", () =>
 {
     Equal("Zoom", Widgets.CallApp(@"C:#Program Files#Zoom#bin#Zoom.exe"));
@@ -818,7 +827,9 @@ Test("island widgets keep the Mac's widths and wrap", () =>
 {
     Equal(1255, Widgets.Total(Widgets.Standard));
     Equal(1, Widgets.Rows(Widgets.Standard, 1400).Count);
-    var two = Widgets.Rows(Widgets.Standard, 984);
+    Equal(1, Widgets.Rows(Widgets.Standard, 984).Count);
+    True(Widgets.Fit(Widgets.Standard, 984) is > Widgets.Smallest and < 1);
+    var two = Widgets.Rows(Widgets.Standard, 800);
     Equal(2, two.Count);
     Equal(6, two.Sum(r => r.Count));
     Equal(1, Widgets.Rows(["music"], 10).Count);

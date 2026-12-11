@@ -15,6 +15,7 @@ sealed class NoteEditor
     readonly RichEditBox box = new() { TextWrapping = TextWrapping.Wrap, FontSize = 14, PlaceholderText = "The first line is the title", AcceptsReturn = true };
     string styled = "\0";
     bool styling;
+    int shownLine = -2;
     public Grid View { get; } = new() { RowSpacing = 6 };
     public event Action<string>? Changed;
     /// Page titles offered after "[[".
@@ -72,6 +73,10 @@ sealed class NoteEditor
             if (typed && SlashChoices.Trigger(text, cursor) is > 0 and var length) Menu(cursor - length, length);
         };
         box.PreviewKeyDown += OnKey;
+        // The marks come back on the line you are in.
+        box.SelectionChanged += (_, _) => Reveal();
+        box.GotFocus += (_, _) => Reveal();
+        box.LostFocus += (_, _) => Reveal();
         box.AddHandler(UIElement.TappedEvent, new TappedEventHandler(Tapped), true);
     }
 
@@ -142,6 +147,18 @@ sealed class NoteEditor
         }
     }
 
+    int Cursor(string text) => box.FocusState == FocusState.Unfocused ? -1 : Math.Min(box.Document.Selection.StartPosition, text.Length);
+
+    static int LineOf(string text, int cursor) => cursor <= 0 ? cursor : text.LastIndexOf('\n', cursor - 1) + 1;
+
+    void Reveal()
+    {
+        // Not while text is being dragged over, which would move it under the pointer.
+        if (styling || box.Document.Selection.Length != 0) return;
+        var text = Text;
+        if (text == styled && LineOf(text, Cursor(text)) != shownLine) Style(text);
+    }
+
     void Style(string text)
     {
         styled = text;
@@ -153,6 +170,7 @@ sealed class NoteEditor
         all.Size = 11;
         all.Bold = all.Italic = FormatEffect.Off;
         all.Strikethrough = FormatEffect.Off;
+        all.Hidden = FormatEffect.Off;
         all.Name = Doodle.Theme == 0 ? "Segoe Print" : "Segoe UI";
         all.ForegroundColor = ink;
         foreach (var mark in Markup.Find(text))
@@ -172,6 +190,9 @@ sealed class NoteEditor
                 case MarkStyle.Faint: f.ForegroundColor = Draw.Fade(ink, 0.35); break;
             }
         }
+        var cursor = Cursor(text);
+        shownLine = LineOf(text, cursor);
+        foreach (var mark in Markup.Hidden(text, cursor)) document.GetRange(mark.Start, mark.Start + mark.Length).CharacterFormat.Hidden = FormatEffect.On;
         document.ApplyDisplayUpdates();
         styling = false;
     }
@@ -254,7 +275,6 @@ sealed class StickyWindow : Window
         this.store = store;
         this.expand = expand;
         Title = "Piko sticky note";
-        ExtendsContentIntoTitleBar = true;
         root.Background = Doodle.Theme == 0 ? Doodle.Panel : Doodle.Background;
         root.RequestedTheme = Doodle.Mode;
         foreach (var height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
@@ -282,11 +302,13 @@ sealed class StickyWindow : Window
         };
         folder.Flyout = folderMenu;
 
-        var top = new Grid { Margin = new Thickness(0, 26, 0, 0) };
+        var top = new Grid { Margin = new Thickness(0, 4, 0, 0) };
         top.Children.Add(pages);
         var open = Icon("\uE740", "Open in the pocket", () => { expand(current); Close(); });
-        open.HorizontalAlignment = HorizontalAlignment.Right;
-        top.Children.Add(open);
+        var corner = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        corner.Children.Add(open);
+        corner.Children.Add(Icon("\uE711", "Close note", Close));
+        top.Children.Add(corner);
         Put(top, 0);
 
         var second = new Grid();
@@ -323,13 +345,25 @@ sealed class StickyWindow : Window
         Put(bottom, 4);
 
         Content = root;
-        ((Microsoft.UI.Windowing.OverlappedPresenter)AppWindow.Presenter).IsAlwaysOnTop = true;
+        var presenter = (Microsoft.UI.Windowing.OverlappedPresenter)AppWindow.Presenter;
+        presenter.IsAlwaysOnTop = true;
+        presenter.SetBorderAndTitleBar(true, false);
+        // With no title bar, the bare paper is what you drag.
+        root.PointerPressed += (_, e) =>
+        {
+            if (!ReferenceEquals(e.OriginalSource, root) && !ReferenceEquals(e.OriginalSource, top) && !ReferenceEquals(e.OriginalSource, second)) return;
+            ReleaseCapture();
+            SendMessageW(WinRT.Interop.WindowNative.GetWindowHandle(this), 0xA1, 2, 0);
+        };
         this.Size(380, 440);
         editor.Changed += text => { if (current is { } id) store.Update(id, i => i.Text = text); };
         current = store.Items.FirstOrDefault(i => i.Kind == Kind.Note)?.Id;
         if (current is null) NewPage();
         else Reload();
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern nint SendMessageW(nint window, uint message, nint wParam, nint lParam);
 
     void Put(FrameworkElement part, int row)
     {

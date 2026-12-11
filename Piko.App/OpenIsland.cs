@@ -163,7 +163,10 @@ sealed partial class IslandWindow
                 Grid.SetColumn(tile, line.ColumnDefinitions.Count - 1);
                 line.Children.Add(tile);
             }
-            all.Children.Add(line);
+            var fit = Widgets.Fit(row, Widest);
+            if (fit >= 1) { all.Children.Add(line); continue; }
+            line.Width = Widgets.Total(row) - 24;
+            all.Children.Add(new Viewbox { Child = line, Width = line.Width * fit, Height = 162 * fit });
         }
         return all;
     }

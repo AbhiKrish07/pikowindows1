@@ -86,8 +86,17 @@ sealed class SettingsWindow : Window
     public SettingsWindow(AppSettings app, AmbientSettings ambient, Action applied, Func<bool> claudeConnected, Action toggleClaude)
     {
         Title = "Piko settings";
-        var panel = new StackPanel { Padding = new Thickness(20), Spacing = 8 };
-        void Head(string text) => panel.Children.Add(new TextBlock { Text = text, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Margin = new Thickness(0, 8, 0, 0) });
+        // Sections down the side, one shown at a time.
+        var sections = new ListView { Padding = new Thickness(6, 12, 6, 12) };
+        var pages = new List<StackPanel>();
+        StackPanel panel = null!;
+        void Head(string text)
+        {
+            panel = new StackPanel { Padding = new Thickness(24, 16, 24, 24), Spacing = 10 };
+            panel.Children.Add(new TextBlock { Text = text, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.Bold });
+            pages.Add(panel);
+            sections.Items.Add(text);
+        }
         void Switch(string title, bool on, Action<bool> set)
         {
             var toggle = new ToggleSwitch { Header = title, IsOn = on };
@@ -242,7 +251,20 @@ sealed class SettingsWindow : Window
         Label();
         panel.Children.Add(claude);
 
-        Content = new ScrollViewer { Content = panel };
-        this.Size(460, 640);
+        var shown = new ScrollViewer();
+        sections.SelectionChanged += (_, _) =>
+        {
+            shown.Content = pages[Math.Max(0, sections.SelectedIndex)];
+            shown.ChangeView(null, 0, null, true);
+        };
+        sections.SelectedIndex = 0;
+        var layout = new Grid();
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        layout.Children.Add(sections);
+        Grid.SetColumn(shown, 1);
+        layout.Children.Add(shown);
+        Content = layout;
+        this.Size(720, 600);
     }
 }

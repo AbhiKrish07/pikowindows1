@@ -119,7 +119,10 @@ sealed class WispWindow : Window, IConfirm
         mic.Click += async (_, _) => await Talk();
         scroll = new ScrollViewer { Content = chat };
 
-        UIElement[] parts = [top, scroll, status, input];
+        var below = new StackPanel { Spacing = 4 };
+        below.Children.Add(wave);
+        below.Children.Add(status);
+        UIElement[] parts = [top, scroll, below, input];
         for (var i = 0; i < parts.Length; i++)
         {
             root.RowDefinitions.Add(new RowDefinition { Height = i == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
@@ -254,6 +257,7 @@ sealed class WispWindow : Window, IConfirm
     }
 
     bool listening;
+    readonly Waveform wave = new();
 
     /// With a companion, Wisp stays beside the pointer and this window stays out of the way.
     public async Task Talk(CursorWisp? beside = null, Func<bool>? held = null)
@@ -263,10 +267,14 @@ sealed class WispWindow : Window, IConfirm
         listening = true;
         status.Text = "Listening…";
         beside?.Say("Listening…");
+        wave.Hearing = true;
+        if (beside is not null) beside.Hearing = true;
         var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         var (said, problem) = beside is null ? await Voice.Listen()
             : await Voice.Hold(held ?? (() => Voice.Held('V')), part => queue.TryEnqueue(() => beside.Say(part)));
         listening = false;
+        wave.Hearing = false;
+        if (beside is not null) beside.Hearing = false;
         if (problem is not null) { status.Text = problem; beside?.Say(problem, TimeSpan.FromSeconds(6)); return; }
         beside?.Say("Thinking…");
         await Send(said, $"You: {said}", own: true);

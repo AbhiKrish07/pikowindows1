@@ -54,6 +54,21 @@ public static class Markup
         return found.Where(m => m.Length > 0).ToList();
     }
 
+    /// The marks to leave out of sight: every one except on the line being edited (cursor -1: none is).
+    /// Code fences stay, or their line would look empty.
+    public static List<Mark> Hidden(string text, int cursor)
+    {
+        int start = -1, end = -1;
+        if (cursor >= 0 && cursor <= text.Length)
+        {
+            start = cursor == 0 ? 0 : text.LastIndexOf('\n', cursor - 1) + 1;
+            end = text.IndexOf('\n', cursor);
+            if (end < 0) end = text.Length;
+        }
+        return Find(text).Where(m => m.Style == MarkStyle.Faint && (m.Start < start || m.Start > end)
+            && !text.AsSpan(m.Start, m.Length).TrimStart().StartsWith("```")).ToList();
+    }
+
     /// Ticks or unticks the checkbox on the line holding `cursor`; null if that line has none.
     public static Edit? Toggle(string text, int cursor)
     {

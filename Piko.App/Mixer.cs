@@ -60,10 +60,29 @@ static class Mixer
         [PreserveSig] int GetMasterVolume(out float level);
     }
 
-    static object? Activate(Guid iid)
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMeter
+    {
+        [PreserveSig] int GetPeakValue(out float peak);
+    }
+
+    static IMeter? microphone;
+
+    /// How loud the microphone is right now, 0 to 1. It only moves while something is recording.
+    public static float Heard()
+    {
+        try
+        {
+            microphone ??= Activate(typeof(IMeter).GUID, flow: 1) as IMeter;
+            return microphone is not null && microphone.GetPeakValue(out var peak) == 0 ? peak : 0;
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException) { microphone = null; return 0; }
+    }
+
+    static object? Activate(Guid iid, int flow = 0)
     {
         var devices = (IDevices)new Enumerator();
-        if (devices.GetDefaultAudioEndpoint(0, 1, out var device) != 0) return null;
+        if (devices.GetDefaultAudioEndpoint(flow, 1, out var device) != 0) return null;
         return device.Activate(ref iid, 23, 0, out var made) == 0 ? made : null;
     }
 

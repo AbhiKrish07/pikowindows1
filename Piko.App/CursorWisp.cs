@@ -20,11 +20,17 @@ sealed class CursorWisp : Window
     readonly DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(30) };
     readonly nint handle;
     DateTime? until;
+    readonly Waveform wave = new();
+
+    public bool Hearing { set => wave.Hearing = value; }
 
     public CursorWisp()
     {
         Title = "Wisp beside you";
-        Content = new Border { Background = Doodle.Background, RequestedTheme = Doodle.Mode, Padding = new Thickness(14, 10, 14, 10), Child = text };
+        var body = new StackPanel { Spacing = 4 };
+        body.Children.Add(wave);
+        body.Children.Add(text);
+        Content = new Border { Background = Doodle.Background, RequestedTheme = Doodle.Mode, Padding = new Thickness(14, 10, 14, 10), Child = body };
         text.Foreground = Doodle.Ink;
         var presenter = OverlappedPresenter.CreateForContextMenu();
         presenter.IsAlwaysOnTop = true;
@@ -41,7 +47,7 @@ sealed class CursorWisp : Window
         until = lasts is { } time ? DateTime.UtcNow + time : null;
         var scale = GetDpiForWindow(handle) / 96.0;
         var lines = Math.Min(12, words.Length / 38 + words.Count(c => c == '\n') + 1);
-        AppWindow.Resize(new((int)(300 * scale), (int)((24 + lines * 19) * scale)));
+        AppWindow.Resize(new((int)(300 * scale), (int)((52 + lines * 19) * scale)));
         Move();
         ShowWindow(handle, 8); // shown without being activated
         follow.Start();

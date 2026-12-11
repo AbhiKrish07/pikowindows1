@@ -59,6 +59,8 @@ sealed class Layered : IDisposable
         if (onDesktop) SetWindowPos(Window, 1, 0, 0, 0, 0, 0x0013);
     }
 
+    public bool Visible { set => ShowWindow(Window, value ? 8 : 0); }
+
     public void Present(double opacity = 1)
     {
         var pixels = Target.GetPixelBytes();
@@ -222,6 +224,18 @@ sealed class PetWindow : IDisposable
                 small.Present();
             };
             trailing.Start();
+        }
+    }
+
+    /// Put away while ambient mode has its own Wisp.
+    public bool Hidden
+    {
+        set
+        {
+            if (value) { timer.Stop(); bubble?.Dispose(); bubble = null; sung = ""; }
+            else timer.Start();
+            surface.Visible = !value;
+            if (shadow is not null) shadow.Visible = !value;
         }
     }
 

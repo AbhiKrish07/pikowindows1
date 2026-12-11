@@ -27,13 +27,18 @@ public static class Widgets
     /// How wide the open island must be to hold these in one row.
     public static int Total(IReadOnlyList<string> row) => row.Sum(id => Width(id) + 16) + 24 + Math.Max(0, row.Count - 1) * 7;
 
-    /// Widgets wrap to another row when the screen runs out.
+    /// A row shrinks this far to stay on one line, as the Mac's does.
+    public const double Smallest = 0.75;
+
+    public static double Fit(IReadOnlyList<string> row, double widest) => Math.Min(1, widest / Total(row));
+
+    /// Widgets wrap to another row when even shrunk they don't fit.
     public static List<List<string>> Rows(IEnumerable<string> ids, double widest)
     {
         var rows = new List<List<string>>();
         foreach (var id in ids)
         {
-            if (rows.Count > 0 && Total([.. rows[^1], id]) <= widest) rows[^1].Add(id);
+            if (rows.Count > 0 && Total([.. rows[^1], id]) * Smallest <= widest) rows[^1].Add(id);
             else rows.Add([id]);
         }
         return rows;

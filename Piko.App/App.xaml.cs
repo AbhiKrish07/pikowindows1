@@ -243,8 +243,11 @@ public partial class App : Application
         settings.Widgets = [.. Piko.Core.Widgets.All.Select(w => w.Id)];
         island!.SetMode(IslandMode.Peek);
         foreach (var which in Enum.GetValues<IslandTab>()) island.Open(which);
-        var ok = store.Items.Any(i => i.Kind == Kind.Memory) && File.Exists(Path.Combine(data, "pocket.json"));
-        File.WriteAllText(Path.Combine(data, "smoke.txt"), ok ? "ok" : "the captured memory was not saved");
+        // Marks out of sight must still be in the text that gets saved.
+        const string page = "Trip\n## Day one\n**bold** and `code`";
+        var kept = new NoteEditor(toolbar: false) { Text = page }.Text == page;
+        var ok = store.Items.Any(i => i.Kind == Kind.Memory) && File.Exists(Path.Combine(data, "pocket.json")) && kept;
+        File.WriteAllText(Path.Combine(data, "smoke.txt"), ok ? "ok" : kept ? "the captured memory was not saved" : "hidden Markdown marks changed the text");
         shell!.Dispose();
         Environment.Exit(ok ? 0 : 1);
     }
@@ -365,6 +368,7 @@ public partial class App : Application
                 island?.Refresh();
             });
         if (pet is not null) pet.Beside = settings.WispBeside;
+        if (pet is not null && ambient is not null) pet.Hidden = true;
         if (pet is not null)
             pet.Singing = () => ambientSettings.SingAlong && media.Playing && media.Lyrics.State == LyricsState.Synced && media.Lyrics.Song.Line(media.Elapsed + ambientSettings.LyricOffset) is { } line
                 ? media.Lyrics.Song.Lines[line].Text : null;
@@ -421,9 +425,14 @@ public partial class App : Application
                 MakeWisp();
                 return wisp!.TranslateLines(lines);
             };
-            ambient.Closed += (_, _) => ambient = null;
+            ambient.Closed += (_, _) =>
+            {
+                ambient = null;
+                if (pet is not null) pet.Hidden = false;
+            };
         }
         ambient.Show();
+        if (pet is not null) pet.Hidden = true;
     }
 
     /// For the build machine: holds each screen still and names it in state.txt, so it can be photographed.
