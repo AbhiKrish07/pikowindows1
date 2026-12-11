@@ -3,34 +3,17 @@
 Written 11 December 2026 from reading both codebases. Nothing here, and nothing built, has been used by a person on a real PC.
 The visual side is not a pixel comparison: the Mac preview images are older than the Mac code, so fresh Mac screenshots are needed for that.
 
-## Not built yet
-
-**Wisp**
-- Wisp chat panel inside the pocket (it is a separate window)
-- "Learning", "Saved context" and "For you" screens; the nightly digest of Calendar, Notes and Mail into a brain
-- On-device model of its own (Windows uses Ollama or an online service)
-- Following the pointer all the time, flying to what it points at, the voice waveform
-- Freehand drawing over the screen and walking you through an app step by step (it can ring, box, underline or arrow one control, and show step cards)
-- Habits, computer upkeep, follow-ups to a running agent, agent steps run in parallel
-- Lite mode, and the in-app feedback form (the menu opens GitHub issues)
-
-**Island**
-- The live picture of a video call
-- Calendar events in Today, the custom widget maker
-- Skins, fonts and the three width sliders
-
-**Notes**
-- Drawing on whiteboards
-- Markdown marks stay visible while you type
-
-**Music and ambient**
-- Wisp singing along above the pet
-- Translated lyrics in styles other than Classic
-- Picture blur, the see-through background, choosing which screens show lyrics
-
-**Elsewhere**
+## Not built, or simpler than the Mac
+- The live picture of a video call (Windows shows the call card, mute and mic recording)
 - Remove background from a picture on the shelf
-- Updates install themselves (Windows opens the download page)
+- Voice waveform while Wisp listens
+- Markdown marks stay visible while you type
+- The nightly digest of mail and calendar; "Learn from my pages" reads pages only, when you press it
+- On-device model of its own (Windows uses Ollama or an online service)
+- Drawing is a ring, box, underline or arrow on a control, not on any spot; no automatic step-by-step walk through an app
+- Frosted glass only on the capture card and the see-through ambient background
+- Feedback opens GitHub issues; there is no in-app form
+- Calendar events need your calendar's .ics address in Settings; simple repeats only
 
 ## Cannot be the same on Windows
 - Lock screen player
@@ -40,7 +23,7 @@ The visual side is not a pixel comparison: the Mac preview images are older than
 ## Looks different
 - Fonts (Segoe Print instead of Noteworthy) and icons (Segoe instead of SF Symbols)
 - No frosted glass
-- The pet's animations are simpler
+- The pet's animations are simpler (it squashes, wobbles, bounces, sleeps and celebrates)
 
 ## Different on purpose
 - Holding Ctrl+Alt to talk, hands-free "Hey Wisp" and offers on copied text are off until switched on in Settings
