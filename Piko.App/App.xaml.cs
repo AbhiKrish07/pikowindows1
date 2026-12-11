@@ -529,7 +529,32 @@ public partial class App : Application
                     return "Ambient mode is open.";
                 })]);
             wisp.Closed += (_, _) => wisp = null;
+            wisp.Character = () => settings.Persona;
+            wisp.Log = new ActionLog(data);
+            wisp.Phrases = settings.Phrases;
+            wisp.SavePhrases = settings.Save;
+            wisp.Customize = Customize;
+            wisp.Background = (goal, _) => jobs.Start(goal, (job, progress) => wisp!.Research(goal, progress, job.Stop.Token));
         }
+    }
+
+    /// Changes to Piko itself, asked for in words.
+    string Customize(string change)
+    {
+        switch (change)
+        {
+            case "lyrics_on_desktop" or "lyrics_off_desktop": ambientSettings.DesktopLyrics = change.Contains("_on_"); ambientSettings.Save(); break;
+            case "theme_doodle" or "theme_dark" or "theme_light":
+                settings.Theme = Doodle.Theme = change == "theme_doodle" ? 0 : change == "theme_dark" ? 1 : 2;
+                break;
+            case "pill_on" or "pill_off": settings.Pill = change == "pill_on"; break;
+            case "pet_on" or "pet_off": settings.ShowPet = change == "pet_on"; break;
+            case "edge_light_on" or "edge_light_off": ambientSettings.EdgeLight = change == "edge_light_on"; ambientSettings.Save(); break;
+            default: return "I don't know that change.";
+        }
+        settings.Save();
+        Apply();
+        return "Done.";
     }
 
     async void CheckForUpdates()

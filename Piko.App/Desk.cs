@@ -22,25 +22,34 @@ static class SplitScreen
             string V(string key) => input[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
             var names = V("apps").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(4).ToList();
             if (names.Count == 0) return Task.FromResult(new ToolResult("Which apps?", true));
-            var area = new Rectangle();
-            SystemParametersInfoW(0x30, 0, ref area, 0);
-            var places = Layout.Split(names.Count, V("side"), area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top);
-            var windows = Process.GetProcesses().Where(p => p.MainWindowHandle != 0).ToList();
-            var done = new List<string>();
-            var missing = new List<string>();
-            foreach (var (name, place) in names.Zip(places))
-            {
-                var found = windows.FirstOrDefault(p => p.ProcessName.Contains(name.Replace(" ", ""), StringComparison.OrdinalIgnoreCase))
-                    ?? windows.FirstOrDefault(p => p.MainWindowTitle.Contains(name, StringComparison.OrdinalIgnoreCase));
-                if (found is null) { missing.Add(name); continue; }
-                ShowWindow(found.MainWindowHandle, 9);
-                SetWindowPos(found.MainWindowHandle, 0, place.X, place.Y, place.Width, place.Height, 0x0004);
-                SetForegroundWindow(found.MainWindowHandle);
-                done.Add(name);
-            }
-            var text = (done.Count > 0 ? $"Arranged {string.Join(" and ", done)}." : "") + (missing.Count > 0 ? $" Not open: {string.Join(", ", missing)}." : "");
-            return Task.FromResult(new ToolResult(text.Trim(), done.Count == 0));
+            var text = Place(names, V("side"));
+            return Task.FromResult(new ToolResult(text.Length > 0 ? text : "None of those are open.", text.Length == 0));
         });
+
+    /// Puts the open windows side by side. Returns what happened, or "" if none were found.
+    public static string Place(IReadOnlyList<string> names, string side)
+    {
+        var area = new Rectangle();
+        SystemParametersInfoW(0x30, 0, ref area, 0);
+        int width = area.Right - area.Left, height = area.Bottom - area.Top;
+        var places = side switch
+        {
+            "top" => [(area.Left, area.Top, width, height / 2)],
+            "bottom" => [(area.Left, area.Top + height / 2, width, height - height / 2)],
+            _ => Layout.Split(names.Count, side, area.Left, area.Top, width, height),
+        };
+        var done = new List<string>();
+        var missing = new List<string>();
+        foreach (var (name, place) in names.Zip(places))
+        {
+            if (Apps.Running(name) is not { } found) { missing.Add(name); continue; }
+            ShowWindow(found.MainWindowHandle, 9);
+            SetWindowPos(found.MainWindowHandle, 0, place.Item1, place.Item2, place.Item3, place.Item4, 0x0004);
+            SetForegroundWindow(found.MainWindowHandle);
+            done.Add(name);
+        }
+        return done.Count == 0 ? "" : $"Arranged {string.Join(" and ", done)}." + (missing.Count > 0 ? $" Not open: {string.Join(", ", missing)}." : "");
+    }
 }
 
 /// Keyboard and click sounds. The hook only learns that some key went down or up, never which one.

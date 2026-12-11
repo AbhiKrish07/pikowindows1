@@ -62,11 +62,16 @@ static class Voice
         }
     }
 
+    /// Set from the chosen character.
+    public static double Rate = 1, Pitch = 1;
+
     public static async Task Speak(string text)
     {
         try
         {
             using var voice = new SpeechSynthesizer();
+            voice.Options.SpeakingRate = Rate;
+            voice.Options.AudioPitch = Pitch;
             var stream = await voice.SynthesizeTextToStreamAsync(text.Length > 600 ? text[..600] : text);
             player ??= new MediaPlayer();
             player.Source = MediaSource.CreateFromStream(stream, stream.ContentType);

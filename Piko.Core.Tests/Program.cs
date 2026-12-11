@@ -824,6 +824,24 @@ Test("island widgets keep the Mac's widths and wrap", () =>
     Equal(1, Widgets.Rows(["music"], 10).Count);
 });
 
+Test("instant commands and the action log", () =>
+{
+    Equal("80", Instant.Parse("what's 16 times 5")!.Value);
+    Equal("14", Instant.Parse("2 plus 3 times 4")!.Value);
+    True(Instant.Parse("what is 4 divided by 0") is null);
+    Equal("spotify", Instant.Parse("Open Spotify.")!.App);
+    Equal("left", Instant.Parse("put chrome on the left")!.Side);
+    Equal(2, Instant.Parse("split screen chrome and notepad")!.Apps!.Count);
+    Equal("focus mode", Instant.Parse("when I say focus mode, close slack and open notepad")!.App);
+    True(Instant.Parse("when I say bye, email my boss") is null);
+    True(Instant.Parse("tell me about lanterns") is null);
+    var log = new ActionLog(Temp());
+    for (var i = 0; i < 205; i++) log.Add("open_app: x", "ok", true);
+    Equal(200, log.All().Count);
+    log.Clear();
+    Equal(0, log.All().Count);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

@@ -20,6 +20,8 @@ sealed class AppSettings
     public int Theme { get; set; }
     /// 0 is off.
     public int Sounds { get; set; }
+    public int Persona { get; set; }
+    public Dictionary<string, List<string>> Phrases { get; set; } = [];
     public List<string> Widgets { get; set; } = [.. Piko.Core.Widgets.Standard];
     /// Addresses or programs for the Quick access widget.
     public List<string> Quick { get; set; } = [];

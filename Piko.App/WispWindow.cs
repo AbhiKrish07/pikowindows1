@@ -50,6 +50,15 @@ sealed class WispWindow : Window, IConfirm
     Screen? screen;
     readonly Button mic = new() { Content = new FontIcon { Glyph = "\uE720" } };
 
+    /// Set by the app: the character, what Wisp did, and changes to Piko itself.
+    public Func<int> Character { get; set; } = () => 0;
+    public ActionLog? Log { get; set; }
+    public Func<string, string> Customize { get; set; } = _ => "I can't change that here.";
+    public Action<string, string> Background { get; set; } = (_, _) => { };
+    /// Commands the person taught: "when I say focus mode, close Slack and open Notes".
+    public Dictionary<string, List<string>> Phrases { get; set; } = [];
+    public Action SavePhrases { get; set; } = () => { };
+
     public WispWindow(Store store, Routines routines, Tool[] extra)
     {
         this.routines = routines;
@@ -103,6 +112,54 @@ sealed class WispWindow : Window, IConfirm
         : Secrets.Read(Chosen.Secret) is null ? $"Paste your {Chosen.Name} key and press Save key."
         : $"{Chosen.Name} · {Chosen.DefaultModel}";
 
+    static readonly string[] Quiet = ["look_at_screen", "selected_text", "my_notes", "now_playing"];
+
+    Tool Logged(Tool tool) => Quiet.Contains(tool.Name) ? tool : tool with
+    {
+        Run = async (input, stop) =>
+        {
+            var result = await tool.Run(input, stop);
+            var hint = new[] { "action", "name", "title", "text", "query", "goal", "change", "to" }
+                .Select(k => input[k] is System.Text.Json.Nodes.JsonValue v ? v.ToString() : "").FirstOrDefault(s => s.Length > 0);
+            Log?.Add(hint is null ? tool.Name : $"{tool.Name}: {hint}", result.Text, !result.Failed);
+            return result;
+        },
+    };
+
+    /// Done with no AI, or null for the model to take over.
+    string? Instantly(string said)
+    {
+        string Do(InstantCommand c)
+        {
+            switch (c.Kind)
+            {
+                case "sum": return c.Value;
+                case "open": return Apps.Open(c.App) ? $"Opened {c.App}." : "";
+                case "quit": return Apps.Quit(c.App) ? $"Asked {c.App} to close." : "";
+                case "place": return SplitScreen.Place([c.App], c.Side);
+                case "split": return SplitScreen.Place(c.Apps!, "");
+                default: return "";
+            }
+        }
+        var key = said.ToLowerInvariant().Trim(' ', '.', '!', '?');
+        if (Phrases.TryGetValue(key, out var steps))
+        {
+            var done = steps.Count(s => Instant.Parse(s) is { } c && Do(c).Length > 0);
+            return done == steps.Count ? $"Done: {key}." : $"Did {done} of {steps.Count} steps for “{key}”.";
+        }
+        if (Instant.Parse(said) is not { } command) return null;
+        if (command.Kind == "learn")
+        {
+            Phrases[command.App] = [.. command.Apps!];
+            SavePhrases();
+            return $"Learned “{command.App}”. Say it any time.";
+        }
+        var answer = Do(command);
+        if (answer.Length == 0) return null;
+        if (command.Kind != "sum") Log?.Add(said, answer, true);
+        return answer;
+    }
+
     Piko.Assistant.Agent Build()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -126,9 +183,9 @@ sealed class WispWindow : Window, IConfirm
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 Path.Combine(home, "Downloads"),
             ], this, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "tidy-undo.json"));
-        Tool[] tools = [tidy, SplitScreen.Tool, screen!.Tool, .. connectors.Tools(), .. Mail.Tools(), .. Memories.Tools(store), routines.Tool, knowledge.Tool, .. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
-        var made = new Piko.Assistant.Agent(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel, tools, this,
-            Piko.Assistant.Agent.SystemPrompt(DateTime.Now, System.Globalization.CultureInfo.CurrentUICulture.EnglishName) + Memories.Known(store));
+        Tool[] tools = [tidy, SplitScreen.Tool, screen!.Tool, .. connectors.Tools(), .. Mail.Tools(), .. new Hands(this, store, () => new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), () => Chosen.DefaultModel, change => Customize(change), (goal, _) => Background(goal, "")).Tools(), .. Memories.Tools(store), routines.Tool, knowledge.Tool, .. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
+        var made = new Piko.Assistant.Agent(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel, tools.Select(Logged).ToArray(), this,
+            Piko.Assistant.Agent.SystemPrompt(DateTime.Now, System.Globalization.CultureInfo.CurrentUICulture.EnglishName) + "\n" + Persona.At(Character()).Style + Memories.Known(store));
         made.Status += s => status.Text = s;
         return made;
     }
@@ -136,6 +193,19 @@ sealed class WispWindow : Window, IConfirm
     public Task<List<string>?> TranslateLines(IReadOnlyList<string> lines) => !Ready ? Task.FromResult<List<string>?>(null)
         : Piko.Assistant.Translate.Lines(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel, lines,
             System.Globalization.CultureInfo.CurrentUICulture.EnglishName, CancellationToken.None);
+
+    /// A background job of Wisp's own: it can read notes and files and save notes, and nothing it says counts as your permission.
+    public async Task<ToolResult> Research(string goal, Action<string> progress, CancellationToken stop)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var knowledge = new Knowledge([Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Path.Combine(home, "Downloads")], this);
+        var worker = new Piko.Assistant.Agent(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel,
+            [.. Tools.Pocket(store), knowledge.Tool], this,
+            Piko.Assistant.Agent.SystemPrompt(DateTime.Now, System.Globalization.CultureInfo.CurrentUICulture.EnglishName) + "\nWork on the job on your own, then save the result as a note.");
+        progress("Working…");
+        var answer = await worker.Ask(goal, null, stop, own: false);
+        return new(answer);
+    }
 
     public Task<ToolResult> Orchestrate(string goal, string folder, Action<string> progress, CancellationToken stop)
     {
@@ -236,8 +306,8 @@ sealed class WispWindow : Window, IConfirm
         if (e.Key == VirtualKey.Escape) { running?.Cancel(); return; }
         if (e.Key != VirtualKey.Enter || running is not null || input.Text.Trim().Length == 0) return;
         e.Handled = true;
-        if (!Ready) { Describe(); return; }
         var said = input.Text.Trim();
+        if (!Ready && Instant.Parse(said) is null) { Describe(); return; }
         input.Text = "";
         await Send(said, $"You: {said}", own: true);
     }
@@ -256,6 +326,12 @@ sealed class WispWindow : Window, IConfirm
 
     async Task Send(string said, string shown, bool own)
     {
+        // Only the person's own words may skip the model.
+        if (own && Instantly(said) is { } instant)
+        {
+            chat.Text += (chat.Text.Length > 0 ? "\n\n" : "") + $"{shown}\n\nWisp: {instant}";
+            return;
+        }
         agent ??= Build();
         var before = chat.Text + (chat.Text.Length > 0 ? "\n\n" : "") + $"{shown}\n\nWisp: ";
         chat.Text = before;
