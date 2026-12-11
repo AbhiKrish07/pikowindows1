@@ -63,26 +63,31 @@ static class LyricCard
 /// Feedback is a GitHub issue. The words go on the clipboard, never into the address.
 sealed class FeedbackWindow : Window
 {
-    public FeedbackWindow(Func<string> did)
+    public FeedbackWindow(Func<string> did, Func<string> crashes)
     {
         Title = "Send feedback";
         var panel = new StackPanel { Padding = new Thickness(20), Spacing = 10 };
         var words = new TextBox { PlaceholderText = "What happened, or what would you like?", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 180 };
         var include = new CheckBox { Content = "Include what Wisp recently did (read it before you post)" };
+        var logs = new CheckBox { Content = "Include the crash log (read it before you post)" };
         var send = new Button { Content = "Copy and open GitHub" };
         send.Click += (_, _) =>
         {
             var data = new DataPackage();
-            data.SetText(words.Text + (include.IsChecked == true ? "\r\n\r\nWhat Wisp did:\r\n" + did() : ""));
+            data.SetText($"{words.Text}\r\n\r\nPiko {typeof(FeedbackWindow).Assembly.GetName().Version?.ToString(3)} beta · Windows {Environment.OSVersion.Version}"
+                + (include.IsChecked == true ? "\r\n\r\nWhat Wisp did:\r\n" + did() : "")
+                + (logs.IsChecked == true ? "\r\n\r\nCrash log:\r\n" + crashes() : ""));
             Clipboard.SetContent(data);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/AbhiKrish07/pikowindows1/issues/new") { UseShellExecute = true });
             Close();
         };
         panel.Children.Add(words);
         panel.Children.Add(include);
+        panel.Children.Add(logs);
         panel.Children.Add(new TextBlock { Text = "Issues are public. Paste with Ctrl+V on the page that opens.", TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
         panel.Children.Add(send);
         Content = panel;
-        this.Size(460, 420);
+        Frost.Over(this);
+        this.Size(460, 460);
     }
 }

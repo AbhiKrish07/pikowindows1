@@ -76,6 +76,7 @@ sealed class WelcomeWindow : Window
         row.Children.Add(done);
         panel.Children.Add(row);
         Content = panel;
+        Frost.Over(this, panel);
         this.Size(520, 470);
     }
 }

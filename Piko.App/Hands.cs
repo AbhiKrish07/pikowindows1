@@ -243,6 +243,13 @@ sealed class Hands(IConfirm confirm, Store store, Func<ModelClient> model, Func<
 /// A short card on screen to step through with Back and Next.
 sealed class StepCard : Window
 {
+    event Action<int>? shown;
+    /// Told which step is up, including the one up now.
+    public event Action<int> Showing { add { shown += value; value(current); } remove => shown -= value; }
+    int current;
+    readonly Action forward = () => { };
+    public void Forward() => forward();
+
     public StepCard(string title, IReadOnlyList<string> steps)
     {
         Title = "Piko steps";
@@ -260,9 +267,12 @@ sealed class StepCard : Window
             count.Text = $"{at + 1} of {steps.Count}";
             back.IsEnabled = at > 0;
             next.Content = at == steps.Count - 1 ? "Done" : "Next";
+            current = at;
+            shown?.Invoke(at);
         }
         back = Doodle.Pill("Back", () => { at--; Fill(); });
-        next = Doodle.Pill("Next", () => { if (at == steps.Count - 1) Close(); else { at++; Fill(); } }, filled: true);
+        forward = () => { if (at == steps.Count - 1) Close(); else { at++; Fill(); } };
+        next = Doodle.Pill("Next", forward, filled: true);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(back);
         row.Children.Add(next);
@@ -271,6 +281,7 @@ sealed class StepCard : Window
         panel.Children.Add(step);
         panel.Children.Add(row);
         Content = panel;
+        Frost.Over(this, panel);
         ((Microsoft.UI.Windowing.OverlappedPresenter)AppWindow.Presenter).IsAlwaysOnTop = true;
         this.Size(420, 250);
         Fill();

@@ -180,6 +180,7 @@ sealed partial class IslandWindow
             if (app is not null) { callSince = DateTime.UtcNow; Notice($"{app} is using the microphone"); }
             call = app;
             if (call is null && CallRecorder.Recording) _ = CallRecorder.Stop();
+            if (call is null) picture?.Close();
             if (call is null && tab == IslandTab.Call) tab = IslandTab.Home;
             if (mode == IslandMode.Open) Open(tab);
         }
@@ -196,6 +197,8 @@ sealed partial class IslandWindow
         }
         primed = true;
     }
+
+    CallPicture? picture;
 
     UIElement Call()
     {
@@ -216,6 +219,17 @@ sealed partial class IslandWindow
         {
             Notice(CallRecorder.Recording ? await CallRecorder.Stop() : await CallRecorder.Start());
             Refresh();
+        }));
+        buttons.Children.Add(Chip("Show picture", false, () =>
+        {
+            var window = CallPicture.Find(call ?? "");
+            if (window == 0) { Notice("I couldn't find the call's window"); return; }
+            picture?.Close();
+            var made = new CallPicture(window);
+            if (!made.Working) { made.Close(); Notice("Windows wouldn't show that window"); return; }
+            picture = made;
+            made.Closed += (_, _) => { if (picture == made) picture = null; };
+            made.Activate();
         }));
         panel.Children.Add(buttons);
         return Tile(panel);

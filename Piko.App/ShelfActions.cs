@@ -18,6 +18,10 @@ static class ShelfActions
         return path;
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int MessageBoxW(nint window, string text, string title, uint type);
+    static bool Ask(string question) => MessageBoxW(0, question, "Piko", 0x4 | 0x20 | 0x10000 | 0x40000) == 6;
+
     static string Zip(string path)
     {
         var to = Fresh(Path.ChangeExtension(path, ".zip"));
@@ -60,6 +64,17 @@ static class ShelfActions
             data.SetStorageItems([await StorageFile.GetFileFromPathAsync(path)]);
             Clipboard.SetContent(data);
         });
+        if (Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp" or ".heic")
+            Add("Remove background", async () =>
+            {
+                if (!File.Exists(Cutout.Model))
+                {
+                    if (!Ask("Removing backgrounds needs a 4.4 MB model, downloaded once from the rembg project on GitHub. Your picture stays on this PC. Download it?")) return;
+                    using var http = new HttpClient();
+                    await Cutout.Fetch(http);
+                }
+                made(await Cutout.Run(path));
+            });
         Add("Compress to zip", () => { made(Zip(path)); return Task.CompletedTask; });
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext is ".png" or ".bmp" or ".webp" or ".heic") Add("Make a JPEG", async () => made(await Convert(path, ".jpg")));

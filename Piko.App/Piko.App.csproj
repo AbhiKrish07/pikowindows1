@@ -12,7 +12,7 @@
     <Platforms>x64</Platforms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>piko.ico</ApplicationIcon>
-    <Version>0.1.0</Version>
+    <Version>0.9.0</Version>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>
@@ -21,6 +21,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.*" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.3.*" />
     <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.*" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Piko.Core/Piko.Core.csproj" />

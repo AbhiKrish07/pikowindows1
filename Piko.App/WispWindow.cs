@@ -121,6 +121,9 @@ sealed class WispWindow : Window, IConfirm
             Describe();
         };
         top.Children.Add(fresh);
+        var offline = new Button { Content = "Set up offline" };
+        offline.Click += async (_, _) => await SetUpOffline(offline);
+        top.Children.Add(offline);
         var apps = new Button { Content = "Connect apps…" };
         apps.Click += async (_, _) => await ConnectApps();
         top.Children.Add(apps);
@@ -139,6 +142,7 @@ sealed class WispWindow : Window, IConfirm
             root.Children.Add(parts[i]);
         }
         Content = root;
+        Frost.Over(this, root);
         this.Size(740, 560);
 
         providers.SelectionChanged += (_, _) => { agent = null; Describe(); };
@@ -292,6 +296,27 @@ sealed class WispWindow : Window, IConfirm
         var answer = chat.Text[(last + 6)..];
         beside?.Say(answer, TimeSpan.FromSeconds(Math.Clamp(answer.Length / 14.0, 5, 30)));
         await Voice.Speak(answer);
+    }
+
+    /// The model runs in Ollama on this PC, so chats stay here.
+    async Task SetUpOffline(Button button)
+    {
+        var model = Provider.Local.DefaultModel;
+        if (!await Ollama.Running(Http))
+        {
+            status.Text = "Install Ollama, start it, then press Set up offline again.";
+            Process.Start(new ProcessStartInfo("https://ollama.com/download") { UseShellExecute = true });
+            return;
+        }
+        if (!await Ask($"Download the {model} model into Ollama?", "It is about 2 GB, downloaded once. After that Wisp's chats can stay on this PC.")) return;
+        button.IsEnabled = false;
+        var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        using var patient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        var problem = await Ollama.Pull(patient, model, line => queue.TryEnqueue(() => status.Text = line));
+        button.IsEnabled = true;
+        if (problem is not null) { status.Text = problem; return; }
+        providers.SelectedIndex = Provider.All.ToList().IndexOf(Provider.Local);
+        status.Text = "Offline model ready.";
     }
 
     Google? google;

@@ -121,7 +121,7 @@ public partial class App : Application
         });
     }
 
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         var smoke = Environment.GetCommandLineArgs().Contains("--smoke");
         var test = Environment.GetEnvironmentVariable("PIKO_DATA_DIR");
@@ -133,6 +133,15 @@ public partial class App : Application
         data = string.IsNullOrEmpty(test)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "PocketPet")
             : test;
+        // One broken action must not take Piko down; it is written down for a report instead.
+        UnhandledException += (_, e) =>
+        {
+            CrashLog.Write(data, e.Exception, DateTime.Now);
+            if (smoke) return;
+            e.Handled = true;
+            shell?.Notify("Piko", "Something went wrong. It is in the log; Send feedback can include it.");
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception error) CrashLog.Write(data, error, DateTime.Now); };
         var notesFolder = string.IsNullOrEmpty(test)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Piko Notes")
             : Path.Combine(test, "vault");
@@ -157,7 +166,7 @@ public partial class App : Application
                 ("Previous track", () => media.Previous()),
                 ("Save Lyric Card", SaveLyricCard),
                 ("Snooze last reminder 10 min", Snooze),
-                ("Send feedback…", () => new FeedbackWindow(() => string.Join("\r\n", new ActionLog(data).All().Take(20).Select(a => a.What))).Show()),
+                ("Send feedback…", () => new FeedbackWindow(() => string.Join("\r\n", new ActionLog(data).All().Take(20).Select(a => a.What)), () => CrashLog.Tail(data)).Show()),
                 (ClaudeTitle, ToggleClaude),
                 ("Settings…", ShowSettings),
                 ("Check for updates", CheckForUpdates),
@@ -221,7 +230,7 @@ public partial class App : Application
             timer.Start();
             Listen();
 
-            if (smoke) Smoke();
+            if (smoke) await Smoke();
         }
         catch (Exception e) when (smoke)
         {
@@ -231,7 +240,7 @@ public partial class App : Application
     }
 
     /// Opens every window and saves through the real code paths, then leaves.
-    void Smoke()
+    async Task Smoke()
     {
         ShowCapture();
         capture!.Save("remember that the smoke test ran");
@@ -250,8 +259,33 @@ public partial class App : Application
         // Marks out of sight must still be in the text that gets saved.
         const string page = "Trip\n## Day one\n**bold** and `code`";
         var kept = new NoteEditor(toolbar: false) { Text = page }.Text == page;
-        var ok = store.Items.Any(i => i.Kind == Kind.Memory) && File.Exists(Path.Combine(data, "pocket.json")) && kept;
-        File.WriteAllText(Path.Combine(data, "smoke.txt"), ok ? "ok" : kept ? "the captured memory was not saved" : "hidden Markdown marks changed the text");
+        new WelcomeWindow(ShowSettings).Show();
+        new FeedbackWindow(() => "", () => "").Show();
+        new CallPicture(0).Activate();
+        new StepCard("Steps", ["one", "two"]).Show();
+        // The model is fetched on the build machine only, to prove the remover runs.
+        string cut = "";
+        try
+        {
+            using var http = new HttpClient();
+            await Cutout.Fetch(http);
+            var picture = Path.Combine(data, "square.png");
+            using (var made = new Microsoft.Graphics.Canvas.CanvasRenderTarget(Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice(), 320, 240, 96))
+            {
+                using (var s = made.CreateDrawingSession())
+                {
+                    s.Clear(Draw.White(1));
+                    s.FillCircle(160, 120, 70, Draw.Rgb(0xCC2222));
+                }
+                await made.SaveAsync(picture, Microsoft.Graphics.Canvas.CanvasBitmapFileFormat.Png);
+            }
+            if (!File.Exists(await Cutout.Run(picture))) cut = "no picture came out";
+            Console.WriteLine("model " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Cutout.Model))));
+            File.WriteAllText(Path.Combine(data, "model.txt"), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Cutout.Model))));
+        }
+        catch (HttpRequestException) { } // the network, not Piko
+        var ok = cut == "" && store.Items.Any(i => i.Kind == Kind.Memory) && File.Exists(Path.Combine(data, "pocket.json")) && kept;
+        File.WriteAllText(Path.Combine(data, "smoke.txt"), ok ? "ok" : cut != "" ? cut : kept ? "the captured memory was not saved" : "hidden Markdown marks changed the text");
         shell!.Dispose();
         Environment.Exit(ok ? 0 : 1);
     }

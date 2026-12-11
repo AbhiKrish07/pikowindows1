@@ -775,6 +775,36 @@ Test("your own agents and the evening digest", () =>
     True(!routines.HasDigest);
 });
 
+Test("walkthrough steps and screen spots", () =>
+{
+    var steps = GuideStep.Parse("Open the menu | File\nClick here | 50,50\nJust read\nBox | 10,20,30,5");
+    Equal(4, steps.Count);
+    Equal("File", steps[0].Control);
+    Equal(48.0, steps[1].Spot!.Value.X);
+    True(steps[2].Spot is null && steps[2].Control == "");
+    Equal(30.0, steps[3].Spot!.Value.W);
+    True(GuideStep.ParseSpot("200,3") is null);
+});
+
+Test("offline model download", () =>
+{
+    var model = new FakeModel([(HttpStatusCode.OK, "{\"status\":\"pulling\",\"total\":10,\"completed\":5}\n{\"status\":\"success\"}\n")]);
+    var said = new List<string>();
+    True(Ollama.Pull(new HttpClient(model), "m", said.Add).GetAwaiter().GetResult() is null);
+    Equal("pulling 50%", said[0]);
+    var bad = new FakeModel([(HttpStatusCode.OK, "{\"error\":\"no such model\"}\n")]);
+    Equal("no such model", Ollama.Pull(new HttpClient(bad), "m", _ => { }).GetAwaiter().GetResult());
+});
+
+Test("crash log keeps the end and hides the home folder", () =>
+{
+    var folder = Directory.CreateTempSubdirectory().FullName;
+    var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    CrashLog.Write(folder, new IOException($"could not open {home}/secret.txt"), new DateTime(2026, 12, 11));
+    True(CrashLog.Tail(folder).Contains("2026-12-11") && !CrashLog.Tail(folder).Contains(home));
+    Equal(10, CrashLog.Tail(folder, 10).Length);
+});
+
 Test("widget helpers", () =>
 {
     Equal("Zoom", Widgets.CallApp(@"C:#Program Files#Zoom#bin#Zoom.exe"));

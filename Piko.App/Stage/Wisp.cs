@@ -24,7 +24,7 @@ static class Wisp
     /// A smooth there-and-back between two values, `seconds` each way.
     static double Loop(double t, double from, double to, double seconds) => from + (to - from) * (1 - Math.Cos(Math.PI * t / seconds)) / 2;
 
-    public static void Paint(CanvasDrawingSession s, double cx, double cy, double size, PetState state, double t, double degrees = 0)
+    public static void Paint(CanvasDrawingSession s, double cx, double cy, double size, PetState state, double t, double degrees = 0, double lookX = 0, double lookY = 0, bool surprised = false)
     {
         var ink = Draw.Rgb(0x17122B);
         var scale = size / 110;
@@ -60,7 +60,8 @@ static class Wisp
             foreach (var x in new[] { 46.0, 64.0 })
                 switch (state)
                 {
-                    case PetState.Idle: Draw.Line(s, x, 65.5, x, 71.5, glow, 6, true); break;
+                    case PetState.Idle when surprised: Draw.Dot(s, x, 68.5, 5.5, glow); break;
+                    case PetState.Idle: Draw.Line(s, x + lookX * 3.5, 65.5 + lookY * 2.5, x + lookX * 3.5, 71.5 + lookY * 2.5, glow, 6, true); break;
                     case PetState.Happy:
                         Draw.Line(s, x - 4, 71, x, 65, glow, 3.5, true);
                         Draw.Line(s, x, 65, x + 4, 71, glow, 3.5, true);

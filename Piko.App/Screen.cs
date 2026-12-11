@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Interop.UIAutomationClient;
 using Microsoft.UI.Dispatching;
 using Piko.Assistant;
+using Piko.Core;
 
 namespace Piko.App;
 
@@ -45,12 +46,25 @@ sealed class Screen
     }
 
     public Tool Tool => new("screen",
-        "The window the user was last using. action: look (numbered list of its controls), point (number: draws a ring around it; value can be ring, box, underline or arrow), click (number, name exactly as listed), type (value: text typed where the cursor is; Enter is never pressed). Look before the others.",
-        Piko.Assistant.Tool.Strings(["action"], "action", "number", "name", "value"), Run);
+        "The window the user was last using. action: look (numbered list of its controls), point (number: draws a ring around it; value can be ring, box, underline or arrow), draw (spot = x,y or x,y,width,height as percentages of the screen; value = shape), walk (title, steps: one a line, "what to do | control name or x,y"; marks each on screen and moves on when the user clicks it), click (number, name exactly as listed), type (value: text typed where the cursor is; Enter is never pressed). Look before the others.",
+        Piko.Assistant.Tool.Strings(["action"], "action", "number", "name", "value", "spot", "title", "steps"), Run);
 
     async Task<ToolResult> Run(JsonObject input, CancellationToken stop)
     {
         string V(string key) => input[key] is JsonValue v ? v.ToString() : "";
+        if (V("action") == "draw")
+        {
+            if (GuideStep.ParseSpot(V("spot")) is not { } spot) return new("Give the spot as x,y percentages of the screen.", true);
+            Point(OnScreen(spot), V("value"));
+            return new("Drawn.");
+        }
+        if (V("action") == "walk")
+        {
+            var steps = GuideStep.Parse(V("steps"));
+            if (steps.Count == 0) return new("Give the steps.", true);
+            Walk(V("title"), steps);
+            return new("The walkthrough is on screen.");
+        }
         if (target == 0) return new("There is no other window to look at.", true);
         var automation = new CUIAutomation8();
         (IUIAutomationElement Element, string Name)? Chosen() =>
@@ -153,7 +167,78 @@ sealed class Screen
         flying.Start();
     }
 
-    void Point(tagRECT r, string shape)
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+
+    static tagRECT OnScreen((double X, double Y, double W, double H) spot)
+    {
+        int width = GetSystemMetrics(0), height = GetSystemMetrics(1);
+        var left = (int)(spot.X * width / 100);
+        var top = (int)(spot.Y * height / 100);
+        return new tagRECT { left = left, top = top, right = left + Math.Max(20, (int)(spot.W * width / 100)), bottom = top + Math.Max(20, (int)(spot.H * height / 100)) };
+    }
+
+    /// Where a named control of the other window is now. Looked up on this PC only; nothing is sent.
+    tagRECT? Locate(string name)
+    {
+        if (target == 0 || name.Length == 0) return null;
+        try
+        {
+            var automation = new CUIAutomation8();
+            var all = automation.ElementFromHandle(target).FindAll(TreeScope.TreeScope_Descendants, automation.CreateTrueCondition());
+            for (var i = 0; i < all.Length && i < 3000; i++)
+            {
+                var e = all.GetElement(i);
+                if (e.CurrentIsOffscreen == 0 && string.Equals((e.CurrentName ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)) return e.CurrentBoundingRectangle;
+            }
+        }
+        catch (COMException) { }
+        return null;
+    }
+
+    DispatcherQueueTimer? walking;
+    StepCard? card;
+
+    /// A card to step through, with each step marked. Clicking the marked thing moves on.
+    public void Walk(string title, IReadOnlyList<GuideStep> steps)
+    {
+        card?.Close();
+        tagRECT? marked = null;
+        var down = true;
+        var made = card = new StepCard(title, steps.Select(s => s.Say).ToList());
+        made.Showing += at =>
+        {
+            var step = steps[at];
+            marked = step.Spot is { } spot ? OnScreen(spot) : Locate(step.Control);
+            if (marked is { } r) Point(r, "ring", TimeSpan.FromMinutes(2));
+            else { ring?.Dispose(); ring = null; }
+        };
+        walking?.Stop();
+        walking = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        walking.Interval = TimeSpan.FromMilliseconds(60);
+        walking.Tick += (_, _) =>
+        {
+            var pressed = (GetAsyncKeyState(1) & 0x8000) != 0;
+            if (pressed && !down && marked is { } r && GetCursorPos(out var at) && at.X >= r.left && at.X <= r.right && at.Y >= r.top && at.Y <= r.bottom)
+            {
+                marked = null;
+                made.Forward();
+            }
+            down = pressed;
+        };
+        walking.Start();
+        made.Closed += (_, _) =>
+        {
+            if (card != made) return;
+            walking?.Stop();
+            ring?.Dispose();
+            ring = null;
+            card = null;
+        };
+        made.Show();
+    }
+
+    void Point(tagRECT r, string shape, TimeSpan? lasts = null)
     {
         Fly((r.left + r.right) / 2, (r.top + r.bottom) / 2);
         pointing?.Stop();
@@ -178,7 +263,7 @@ sealed class Screen
         }
         ring.Present();
         pointing = DispatcherQueue.GetForCurrentThread().CreateTimer();
-        pointing.Interval = TimeSpan.FromSeconds(3);
+        pointing.Interval = lasts ?? TimeSpan.FromSeconds(3);
         pointing.IsRepeating = false;
         pointing.Tick += (_, _) => { ring?.Dispose(); ring = null; };
         pointing.Start();

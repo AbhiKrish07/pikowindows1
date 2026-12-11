@@ -275,8 +275,23 @@ sealed class PetWindow : IDisposable
             // Stretched while carried, a wobble after being put down, a gulp after being fed.
             var seconds = (DateTime.UtcNow - bouncedAt).TotalSeconds;
             var squash = held && moved ? -0.08f : seconds < 0.9 ? (float)(Math.Sin(seconds * 18) * 0.16 * (1 - seconds / 0.9)) : 0;
-            s.Transform = System.Numerics.Matrix3x2.CreateScale(1 + squash, 1 - squash, new System.Numerics.Vector2((float)half, (float)half * 1.7f));
-            Wisp.Paint(s, half, half, 96, state, Environment.TickCount64 / 1000.0);
+            var now = Environment.TickCount64 / 1000.0;
+            // Every so often when idle: a hop, a stretch or a wiggle.
+            var antic = now % 17;
+            var acting = state == PetState.Idle && !held && antic < 1.2 ? (int)(now / 17) % 3 : -1;
+            var swing = Math.Sin(antic / 1.2 * Math.PI);
+            var hop = acting == 0 ? (float)(-swing * 9) : 0;
+            if (acting == 1) squash -= (float)(swing * 0.12);
+            var degrees = acting == 2 ? Math.Sin(antic * 16) * swing * 9 : 0;
+            double lookX = 0, lookY = 0;
+            if (GetCursorPos(out var pointer))
+            {
+                lookX = Math.Clamp((pointer.X - surface.At.X - side / 2) / 300.0, -1, 1);
+                lookY = Math.Clamp((pointer.Y - surface.At.Y - side / 2) / 300.0, -1, 1);
+            }
+            s.Transform = System.Numerics.Matrix3x2.CreateScale(1 + squash, 1 - squash, new System.Numerics.Vector2((float)half, (float)half * 1.7f))
+                * System.Numerics.Matrix3x2.CreateTranslation(0, hop);
+            Wisp.Paint(s, half, half, 96, state, now, degrees, lookX, lookY, held && moved);
         }
         surface.Present();
         Sing();

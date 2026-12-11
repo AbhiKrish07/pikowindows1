@@ -30,13 +30,14 @@ public static class Update
     {
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/AbhiKrish07/pikowindows1/releases/latest");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/AbhiKrish07/pikowindows1/releases?per_page=1");
             request.Headers.UserAgent.ParseAdd("Piko");
             using var response = await http.SendAsync(request);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return "";
             if (!response.IsSuccessStatusCode) return null;
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var tag = json.RootElement.GetProperty("tag_name").GetString()!;
+            if (json.RootElement.GetArrayLength() == 0) return "";
+            var tag = json.RootElement[0].GetProperty("tag_name").GetString()!;
             return Newer(tag, running) ? tag : "";
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException) { return null; }

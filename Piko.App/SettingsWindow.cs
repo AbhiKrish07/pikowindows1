@@ -326,6 +326,11 @@ sealed class SettingsWindow : Window
         Press("Delete all data…", () => Sure("Delete all your pages, tasks and reminders?",
             "This also empties the trash and removes the copies in Documents\\Piko Notes. It cannot be undone.", "Delete everything", act.DeleteAll));
 
+        Head("About");
+        panel.Children.Add(new TextBlock { Text = $"Piko {typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3)} beta" });
+        Press("Open the data folder (holds crash.log)", () => System.Diagnostics.Process.Start("explorer.exe",
+            $"\"{(Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is { Length: > 0 } test ? test : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "PocketPet"))}\""));
+
         Head("Claude Code");
         var claude = new Button();
         void Label() => claude.Content = claudeConnected() ? "Disconnect" : "Connect approvals";
@@ -347,6 +352,7 @@ sealed class SettingsWindow : Window
         Grid.SetColumn(shown, 1);
         layout.Children.Add(shown);
         Content = layout;
+        Frost.Over(this);
         this.Size(720, 600);
     }
 }

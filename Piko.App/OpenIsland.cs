@@ -161,6 +161,7 @@ sealed partial class IslandWindow
                 var tile = Tile(inside);
                 tile.Padding = new Thickness(8);
                 tile.ContextFlyout = Arrange(id);
+                Draggable(tile, id);
                 Grid.SetColumn(tile, line.ColumnDefinitions.Count - 1);
                 line.Children.Add(tile);
             }
@@ -170,6 +171,39 @@ sealed partial class IslandWindow
             all.Children.Add(new Viewbox { Child = line, Width = line.Width * fit, Height = 162 * fit });
         }
         return all;
+    }
+
+    string? dragged;
+
+    /// Drag one widget onto another to move it there.
+    void Draggable(Border tile, string id)
+    {
+        tile.CanDrag = tile.AllowDrop = true;
+        tile.DragStarting += (_, e) =>
+        {
+            dragged = id;
+            e.Data.SetText(id);
+            e.Data.RequestedOperation = DataPackageOperation.Move;
+        };
+        tile.DropCompleted += (_, _) => dragged = null;
+        tile.DragOver += (_, e) =>
+        {
+            if (dragged is null) return;
+            e.AcceptedOperation = DataPackageOperation.Move;
+            e.Handled = true;
+        };
+        tile.Drop += (_, e) =>
+        {
+            if (dragged is not { } from || from == id) return;
+            e.Handled = true;
+            dragged = null;
+            var all = host!.Widgets();
+            var to = all.IndexOf(id);
+            if (to < 0 || !all.Remove(from)) return;
+            all.Insert(Math.Min(to, all.Count), from);
+            host.SaveWidgets();
+            Open(tab);
+        };
     }
 
     /// Right-click a widget to move it or take it away.

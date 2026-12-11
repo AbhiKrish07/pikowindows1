@@ -4,16 +4,16 @@ Written 11 December 2026 from reading both codebases. Nothing here, and nothing 
 The visual side is not a pixel comparison: the Mac preview images are older than the Mac code, so fresh Mac screenshots are needed for that.
 
 ## Not built, or simpler than the Mac
-- The live picture of a video call (Windows shows the call card, mute and mic recording)
-- Remove background from a picture on the shelf
+- The call picture is the whole call window, shown by Windows; a minimised call shows its last frame
+- Background removal uses a small model (4.4 MB, fetched after you say yes), rougher than the Mac's
 - The evening digest needs Google connected; "Learn from my pages" reads pages only, when you press it
-- On-device model of its own (Windows uses Ollama or an online service)
-- Drawing is a ring, box, underline or arrow on a control, not on any spot; no automatic step-by-step walk through an app
-- Frosted glass only on the capture card and the see-through ambient background
+- The offline model runs in Ollama, which you install; Wisp downloads the model for you
+- Walkthroughs move on when you click the marked spot; marks are a ring, box, underline or arrow, not freehand
+- Frosted glass uses Windows acrylic, not Liquid Glass; the island stays solid or tinted
 - Feedback is posted as a public GitHub issue (the form copies your words for you to paste)
 - Calendar events need your calendar's .ics address in Settings; simple repeats only
 - No Piko Pro licence box (it belongs to the Mac's own server)
-- Widgets are arranged by right-clicking them, not dragging
+- Widgets move by dragging or right-clicking
 
 ## Cannot be the same on Windows
 - Lock screen player
@@ -22,7 +22,7 @@ The visual side is not a pixel comparison: the Mac preview images are older than
 
 ## Looks different
 - Fonts (Segoe Print instead of Noteworthy) and icons (Segoe instead of SF Symbols)
-- The pet's animations are simpler (it squashes, wobbles, bounces, sleeps and celebrates)
+- The pet has fewer animations than the Mac's (eyes follow, hops, stretches, wiggles, sleeps, celebrates)
 
 ## Different on purpose
 - Holding Ctrl+Alt to talk, hands-free "Hey Wisp" and offers on copied text are off until switched on in Settings

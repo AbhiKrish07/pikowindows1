@@ -27,8 +27,9 @@ jobs:
         run: |
           $env:PIKO_DATA_DIR = "$env:RUNNER_TEMP\piko-smoke"
           $p = Start-Process out\Piko.exe -ArgumentList "--smoke" -PassThru
-          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "the app did not finish" }
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "the app did not finish" }
           if (Test-Path "$env:PIKO_DATA_DIR\smoke.txt") { Get-Content "$env:PIKO_DATA_DIR\smoke.txt" }
+          if (Test-Path "$env:PIKO_DATA_DIR\model.txt") { Write-Output "::notice title=Model SHA256::$(Get-Content "$env:PIKO_DATA_DIR\model.txt")" }
           if ($p.ExitCode -ne 0) { throw "smoke test failed with $($p.ExitCode)" }
       - name: Claude Code hook answers through the real program
         shell: pwsh
@@ -104,7 +105,7 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y | Out-Null
-          $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.0' }
+          $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.9.0' }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" piko.iss
           if ($LASTEXITCODE -ne 0) { throw "the installer did not build" }
       - uses: actions/upload-artifact@v4
@@ -116,4 +117,4 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME installer/Piko-setup.exe --title "Piko $env:GITHUB_REF_NAME" --notes "Unsigned build."
+        run: gh release create $env:GITHUB_REF_NAME installer/Piko-setup.exe --title "Piko $env:GITHUB_REF_NAME" --notes "Beta. Unsigned build; see BETA.md." --prerelease

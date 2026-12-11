@@ -1,6 +1,6 @@
 ; Per-user installer: no administrator rights. Built on CI with Inno Setup.
 #ifndef Version
-  #define Version "0.1.0"
+  #define Version "0.9.0"
 #endif
 [Setup]
 AppId={{7C1B7E0E-5C6B-4E7B-9F0E-51A0C4B7D2A1}
