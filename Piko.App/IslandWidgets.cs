@@ -116,8 +116,28 @@ sealed partial class IslandWindow
     DateTime weatherAt;
 
     /// A short message in the closed island.
+    Action? offered;
+
+    /// A question in the closed island; clicking it says yes.
+    public void Offer(string question, Action yes)
+    {
+        Notice(question);
+        offered = yes;
+        noticeUntil = DateTime.UtcNow.AddSeconds(12);
+    }
+
+    bool Accept()
+    {
+        if (offered is not { } yes || !Noticing) return false;
+        offered = null;
+        noticeUntil = DateTime.UtcNow;
+        yes();
+        return true;
+    }
+
     public void Notice(string text)
     {
+        offered = null;
         notice.Text = text;
         noticeUntil = DateTime.UtcNow.AddSeconds(3.5);
         if (mode != IslandMode.Closed) return;

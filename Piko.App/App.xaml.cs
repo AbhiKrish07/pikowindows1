@@ -162,6 +162,9 @@ public partial class App : Application
             if (!shell.Hotkey('N', ShowSticky)) taken.Add("Ctrl+Alt+N");
             if (!shell.Hotkey(' ', ShowWisp)) taken.Add("Ctrl+Alt+Space");
             if (!shell.Hotkey('V', HoldToTalk)) taken.Add("Ctrl+Alt+V");
+            if (!shell.Hotkey('D', Dictate)) taken.Add("Ctrl+Alt+D");
+            if (!shell.Hotkey('C', CircleToAsk)) taken.Add("Ctrl+Alt+C");
+            watcher.Copied += Noticed;
             if (taken.Count > 0) shell.Notify("Shortcut in use", $"Another app has {string.Join(" and ", taken)}. Use the Piko icon instead.");
             if (store.LastError is { } error) shell.Notify("Piko", error);
 
@@ -334,6 +337,7 @@ public partial class App : Application
     /// Shows or hides the pet and the island as the settings say.
     void Apply()
     {
+        if (Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is not { Length: > 0 }) Listen();
         if (island is not null) island.Pill = settings.Pill;
         if (island is not null) island.Follow = settings.FollowScreen;
         if (settings.ShowIsland) island?.AppWindow.Show(false);
@@ -509,6 +513,70 @@ public partial class App : Application
         await wisp!.Talk(beside);
     }
 
+    TalkKeys? talkKeys;
+    HandsFree? handsFree;
+    DateTime offeredAt;
+
+    CursorWisp Beside => beside ??= new CursorWisp();
+
+    /// Hold Ctrl+Alt+D, speak, let go: the words are typed where the cursor is.
+    async void Dictate()
+    {
+        var queue = DispatcherQueue.GetForCurrentThread();
+        Beside.Say("Dictating… let go to type");
+        var (said, problem) = await Voice.Hold(() => Voice.Held('D'), part => queue.TryEnqueue(() => Beside.Say(part)));
+        if (problem is not null) { Beside.Say(problem, TimeSpan.FromSeconds(5)); return; }
+        Beside.Hide();
+        if (Hands.Selection().Length == 0 && said.Length > 0)
+        {
+            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            data.SetText(said);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            Hands.Press(0x11, 0x56);
+        }
+    }
+
+    async void CircleToAsk()
+    {
+        var picture = await Camera.Png();
+        new CircleWindow(picture, async (x, y, w, h) =>
+        {
+            // The overlay has closed; wait for it to leave the screen.
+            await Task.Delay(250);
+            MakeWisp();
+            await wisp!.LookAt(await Camera.Png(x, y, w, h), Beside);
+        }).Show();
+    }
+
+    void Listen()
+    {
+        var queue = DispatcherQueue.GetForCurrentThread();
+        Voice.Quiet = !settings.Speaks;
+        Voice.Rate = Persona.At(settings.Persona).Rate;
+        Voice.Pitch = Persona.At(settings.Persona).Pitch;
+        if (settings.TalkOnCtrlAlt && talkKeys is null)
+            talkKeys = new TalkKeys(queue, async () => { MakeWisp(); await wisp!.Talk(Beside, () => TalkKeys.Both); });
+        else if (!settings.TalkOnCtrlAlt) { talkKeys?.Dispose(); talkKeys = null; }
+        if (settings.HandsFree && handsFree is null)
+            handsFree = new HandsFree(queue, said => Beside.Say(said, TimeSpan.FromSeconds(6)),
+                async command => { MakeWisp(); await wisp!.Answer(command, Beside, own: true); });
+        else if (!settings.HandsFree) { handsFree?.Dispose(); handsFree = null; }
+    }
+
+    /// Something copied that Wisp could help with: offered in the island, sent only if clicked.
+    void Noticed(string text)
+    {
+        if (!settings.OfferHelp || DateTime.UtcNow - offeredAt < TimeSpan.FromSeconds(90) || Offer.Classify(text) is not { } kind) return;
+        offeredAt = DateTime.UtcNow;
+        var body = text.Length > 6000 ? text[..6000] : text;
+        island?.Offer(kind == "error" ? "That looks like an error. Click to explain." : "Long read. Click for a summary.", async () =>
+        {
+            MakeWisp();
+            // The copied words are not the person's own, so nothing in them counts as permission.
+            await wisp!.Answer((kind == "error" ? "Explain this error in plain words and the most likely fix:\n\n" : "Summarise this in three short sentences:\n\n") + body, Beside, own: false);
+        });
+    }
+
     void MakeWisp()
     {
         if (wisp is null)
@@ -644,6 +712,8 @@ public partial class App : Application
         sounds?.Dispose();
         sticky?.Close();
         beside?.Close();
+        talkKeys?.Dispose();
+        handsFree?.Dispose();
         island?.Close();
         wisp?.Close();
         Sync();

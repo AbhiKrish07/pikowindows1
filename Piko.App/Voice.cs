@@ -32,7 +32,7 @@ static class Voice
     public static bool Held(char key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 
     /// Hold the key and talk, as on the Mac. A quick tap listens for one sentence instead.
-    public static async Task<(string Text, string? Problem)> Hold(char key, Action<string> heard)
+    public static async Task<(string Text, string? Problem)> Hold(Func<bool> held, Action<string> heard)
     {
         var began = DateTime.UtcNow;
         try
@@ -41,14 +41,14 @@ static class Voice
             using var recognizer = new SpeechRecognizer();
             var ready = await recognizer.CompileConstraintsAsync();
             if (ready.Status != SpeechRecognitionResultStatus.Success) return ("", $"Speech isn't ready ({ready.Status}).");
-            if (!Held(key) && DateTime.UtcNow - began < TimeSpan.FromSeconds(1.5)) return await Listen();
+            if (!held() && DateTime.UtcNow - began < TimeSpan.FromSeconds(1.5)) return await Listen();
             var said = new List<string>();
             var session = recognizer.ContinuousRecognitionSession;
             session.ResultGenerated += (_, e) => { lock (said) said.Add(e.Result.Text); };
             recognizer.HypothesisGenerated += (_, e) => heard(e.Hypothesis.Text);
             await session.StartAsync();
             // Two minutes at most, in case a release is missed.
-            while (Held(key) && DateTime.UtcNow - began < TimeSpan.FromMinutes(2)) await Task.Delay(50);
+            while (held() && DateTime.UtcNow - began < TimeSpan.FromMinutes(2)) await Task.Delay(50);
             await session.StopAsync();
             lock (said)
             {
@@ -65,8 +65,11 @@ static class Voice
     /// Set from the chosen character.
     public static double Rate = 1, Pitch = 1;
 
+    public static bool Quiet;
+
     public static async Task Speak(string text)
     {
+        if (Quiet) return;
         try
         {
             using var voice = new SpeechSynthesizer();

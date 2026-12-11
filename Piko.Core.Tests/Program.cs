@@ -842,6 +842,20 @@ Test("instant commands and the action log", () =>
     Equal(0, log.All().Count);
 });
 
+Test("wake phrase and copy offers", () =>
+{
+    var wake = new WakeDetector();
+    var t = new DateTime(2026, 1, 1);
+    True(!wake.Feed("hello there", t));
+    True(wake.Feed("um hey Wisp, open notepad", t));
+    True(wake.Finished(t.AddSeconds(1)) is null);
+    Equal("open notepad", wake.Finished(t.AddSeconds(2))!);
+    True(wake.Finished(t.AddSeconds(9)) is null);
+    Equal("error", Offer.Classify("System.NullReferenceException: Object reference error: not set\n at A()\n at B()")!);
+    True(Offer.Classify("just a short friendly sentence about lanterns") is null);
+    Equal("long", Offer.Classify(string.Join(' ', Enumerable.Repeat("word", 400)))!);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

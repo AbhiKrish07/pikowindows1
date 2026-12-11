@@ -217,7 +217,7 @@ sealed class WispWindow : Window, IConfirm
     bool listening;
 
     /// With a companion, Wisp stays beside the pointer and this window stays out of the way.
-    public async Task Talk(CursorWisp? beside = null)
+    public async Task Talk(CursorWisp? beside = null, Func<bool>? held = null)
     {
         if (listening || running is not null) return;
         if (!Ready) { Describe(); this.Show(); return; }
@@ -226,7 +226,7 @@ sealed class WispWindow : Window, IConfirm
         beside?.Say("Listening…");
         var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         var (said, problem) = beside is null ? await Voice.Listen()
-            : await Voice.Hold('V', part => queue.TryEnqueue(() => beside.Say(part)));
+            : await Voice.Hold(held ?? (() => Voice.Held('V')), part => queue.TryEnqueue(() => beside.Say(part)));
         listening = false;
         if (problem is not null) { status.Text = problem; beside?.Say(problem, TimeSpan.FromSeconds(6)); return; }
         beside?.Say("Thinking…");
@@ -314,6 +314,34 @@ sealed class WispWindow : Window, IConfirm
 
     bool Ready => Chosen == Provider.Local || Secrets.Read(Chosen.Secret) is not null;
     public bool Free => running is null && Ready;
+
+    /// A spoken command or an accepted offer: answered beside the pointer and out loud.
+    public async Task Answer(string words, CursorWisp beside, bool own)
+    {
+        if (running is not null) return;
+        if (!Ready && Instant.Parse(words) is null) { beside.Say("Wisp needs a model first.", TimeSpan.FromSeconds(6)); return; }
+        beside.Say("Thinking…");
+        await Send(words, $"You: {(words.Length > 200 ? words[..200] + "…" : words)}", own);
+        var last = chat.Text.LastIndexOf("Wisp: ", StringComparison.Ordinal);
+        if (last < 0) return;
+        var answer = chat.Text[(last + 6)..];
+        beside.Say(answer, TimeSpan.FromSeconds(Math.Clamp(answer.Length / 14.0, 6, 40)));
+        await Voice.Speak(answer);
+    }
+
+    /// What was circled on screen, with the model's reading of it.
+    public async Task LookAt(byte[] picture, CursorWisp beside)
+    {
+        if (!Ready) { beside.Say("Wisp needs a model first.", TimeSpan.FromSeconds(6)); return; }
+        beside.Say("Looking…");
+        try
+        {
+            var answer = await Camera.Ask(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel, picture,
+                "The user circled this on their screen. Say briefly what it is and what they could do with it.", CancellationToken.None);
+            beside.Say(answer.Length > 0 ? answer : "I couldn't read that. The model may not accept pictures.", TimeSpan.FromSeconds(30));
+        }
+        catch (ModelError e) { beside.Say(e.Message, TimeSpan.FromSeconds(8)); }
+    }
 
     /// Words sent from the capture card.
     public async Task Say(string words)

@@ -81,7 +81,7 @@ sealed partial class IslandWindow
         open.Children.Add(body);
         root.Children.Add(open);
 
-        root.Tapped += (_, _) => { if (mode is IslandMode.Closed or IslandMode.Peek) Open(tab); };
+        root.Tapped += (_, _) => { if (!Accept() && mode is IslandMode.Closed or IslandMode.Peek) Open(tab); };
         root.AllowDrop = true;
         root.DragOver += (_, e) =>
         {

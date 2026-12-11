@@ -24,6 +24,8 @@ sealed class ClipWatcher
     uint last = GetClipboardSequenceNumber();
     DispatcherQueueTimer? timer;
     public event Action? Changed;
+    /// Plain text that was just copied, never anything a password manager marked as secret.
+    public event Action<string>? Copied;
 
     public ClipWatcher(ClipHistory history, Func<bool> enabled)
     {
@@ -79,6 +81,7 @@ sealed class ClipWatcher
             {
                 var text = await content.GetTextAsync();
                 if (string.IsNullOrWhiteSpace(text)) return;
+                Copied?.Invoke(text);
                 history.Add(new Clip { Kind = ClipHistory.Classify(text), Text = text.Length > 4000 ? text[..4000] : text });
             }
             else if (content.Contains(StandardDataFormats.Bitmap))

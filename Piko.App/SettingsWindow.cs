@@ -21,6 +21,11 @@ sealed class AppSettings
     /// 0 is off.
     public int Sounds { get; set; }
     public int Persona { get; set; }
+    /// Off by default: on many keyboards Ctrl+Alt is AltGr.
+    public bool TalkOnCtrlAlt { get; set; }
+    public bool HandsFree { get; set; }
+    public bool OfferHelp { get; set; }
+    public bool Speaks { get; set; } = true;
     public Dictionary<string, List<string>> Phrases { get; set; } = [];
     public List<string> Widgets { get; set; } = [.. Piko.Core.Widgets.Standard];
     /// Addresses or programs for the Quick access widget.
@@ -94,6 +99,17 @@ sealed class SettingsWindow : Window
         sounds.SelectedIndex = Math.Clamp(app.Sounds, 0, sounds.Items.Count - 1);
         sounds.SelectionChanged += (_, _) => { app.Sounds = sounds.SelectedIndex; app.Save(); applied(); };
         panel.Children.Add(sounds);
+
+        Head("Wisp");
+        var character = new ComboBox { Header = "Character", MinWidth = 200 };
+        foreach (var persona in Persona.All) character.Items.Add(persona.Name);
+        character.SelectedIndex = Math.Clamp(app.Persona, 0, Persona.All.Length - 1);
+        character.SelectionChanged += (_, _) => { app.Persona = character.SelectedIndex; app.Save(); applied(); };
+        panel.Children.Add(character);
+        Switch("Wisp answers out loud", app.Speaks, v => { app.Speaks = v; app.Save(); applied(); });
+        Switch("Talk by holding Ctrl+Alt", app.TalkOnCtrlAlt, v => { app.TalkOnCtrlAlt = v; app.Save(); applied(); });
+        Switch("Hands-free: say “Hey Wisp” (keeps the microphone listening)", app.HandsFree, v => { app.HandsFree = v; app.Save(); applied(); });
+        Switch("Offer help when I copy an error or a long text", app.OfferHelp, v => { app.OfferHelp = v; app.Save(); applied(); });
 
         Head("On screen");
         Switch("Wisp on the desktop", app.ShowPet, v => { app.ShowPet = v; app.Save(); applied(); });
