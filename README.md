@@ -31,5 +31,9 @@ ambient backgrounds, an installer, an icon and an update check.
 None of it has been used on a real PC. CI compiles it, runs the core tests and photographs the screens;
 voice, screen clicking, browsing, connectors, coding-agent jobs, calls and desktop lyrics are not exercised there.
 
+Also: pocket views and folders, tables and pictures in pages, typing sounds, folder tidying, split screen, Claude limits,
+hold-to-talk beside the pointer, Google (with your own sign-in client), sound and Bluetooth widgets, pill shape,
+multiple monitors, lyric translation, mic recording in calls and a welcome screen.
+
 A release is made only when a `v*` tag is pushed. The installer is unsigned.
 
