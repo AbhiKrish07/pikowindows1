@@ -272,7 +272,9 @@ sealed class AmbientWindow : Window
             // Album art is shown as it is, only shaded enough to read over.
             var album = settings.Backdrop == Behind.Cover ? art.Cover : null;
             if ((album ?? art.Wallpaper) is { } picture) Draw.Fill(s, picture, new(0, 0, w, h));
-            s.FillRectangle(0, 0, (float)w, (float)h, Draw.Black(album is null ? dim * 0.5 : Math.Min(dim, 0.32)));
+            // As on the Mac: the picture takes a little of the cover's colour, then the full shade.
+            if (album is null) s.FillRectangle(0, 0, (float)w, (float)h, Draw.Fade(art.Card, 0.45));
+            s.FillRectangle(0, 0, (float)w, (float)h, Draw.Black(album is null ? dim : Math.Min(dim, 0.32)));
         }
         var m = new Moment(art, media.Lyrics.Song, lyricTime, ears.Beat(media.Lyrics.Song.Pulse(lyricTime)), w, h, media.Title, media.Artist, media.Duration, media.Playing);
         switch (style)

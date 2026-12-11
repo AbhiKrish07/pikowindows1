@@ -128,7 +128,7 @@ sealed class EdgeLight : IDisposable
             using (var s = strip.Surface.Target.CreateDrawingSession())
             {
                 s.Clear(Color.FromArgb(0, 0, 0, 0));
-                using var halo = new GaussianBlurEffect { Source = line, BlurAmount = (float)(glow / 2) };
+                using var halo = new GaussianBlurEffect { Source = line, BlurAmount = (float)glow };
                 s.DrawImage(halo);
                 s.DrawImage(line);
             }
