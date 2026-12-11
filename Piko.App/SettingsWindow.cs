@@ -26,6 +26,8 @@ sealed class AppSettings
     public bool HandsFree { get; set; }
     public bool OfferHelp { get; set; }
     public bool Speaks { get; set; } = true;
+    public bool DownloadNotices { get; set; } = true;
+    public bool VolumeNotices { get; set; }
     public Dictionary<string, List<string>> Phrases { get; set; } = [];
     public List<string> Widgets { get; set; } = [.. Piko.Core.Widgets.Standard];
     /// Addresses or programs for the Quick access widget.
@@ -115,6 +117,8 @@ sealed class SettingsWindow : Window
         Switch("Wisp on the desktop", app.ShowPet, v => { app.ShowPet = v; app.Save(); applied(); });
         Switch("Island at the top", app.ShowIsland, v => { app.ShowIsland = v; app.Save(); applied(); });
         Switch("Island follows the screen you're on", app.FollowScreen, v => { app.FollowScreen = v; app.Save(); applied(); });
+        Switch("Tell me when a download finishes", app.DownloadNotices, v => { app.DownloadNotices = v; app.Save(); applied(); });
+        Switch("Show the volume when it changes", app.VolumeNotices, v => { app.VolumeNotices = v; app.Save(); applied(); });
         Switch("Floating pill shape", app.Pill, v => { app.Pill = v; app.Save(); applied(); });
         Switch("Keep what I copy (passwords from password managers are skipped)", app.ClipHistory, v => { app.ClipHistory = v; app.Save(); });
         // A test run never touches the real startup list.

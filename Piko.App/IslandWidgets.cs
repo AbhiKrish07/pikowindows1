@@ -10,6 +10,12 @@ namespace Piko.App;
 /// What the island notices about the PC: power, and whether an app is using the microphone.
 static class Machine
 {
+    /// The four apps holding the most memory.
+    public static List<(string Name, long Megabytes)> Biggest() =>
+        System.Diagnostics.Process.GetProcesses().GroupBy(p => p.ProcessName)
+            .Select(g => (g.Key, g.Sum(p => p.WorkingSet64) / 1048576))
+            .OrderByDescending(a => a.Item2).Take(4).ToList();
+
     [StructLayout(LayoutKind.Sequential)] struct Power { public byte Line, Flag, Percent, Saver; public int Life, FullLife; }
     [StructLayout(LayoutKind.Sequential)] struct Memory { public uint Length, Load; public ulong A, B, C, D, E, F, G; }
     [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out Power status);
@@ -118,6 +124,11 @@ sealed partial class IslandWindow
     /// A short message in the closed island.
     Action? offered;
 
+    /// Set by the app: the quick access list was changed here.
+    public Action QuickChanged { get; set; } = () => { };
+    public bool VolumeNotices { get; set; }
+    float lastVolume = -1;
+
     /// A question in the closed island; clicking it says yes.
     public void Offer(string question, Action yes)
     {
@@ -158,6 +169,11 @@ sealed partial class IslandWindow
         plugged = now;
         if (percent is <= 20 && !now && !warned) { warned = true; Notice($"Battery low · {percent}%"); }
         if (now) warned = false;
+        if (VolumeNotices && Mixer.Read() is [var speakers, ..] && speakers.Name == "Speakers")
+        {
+            if (lastVolume >= 0 && Math.Abs(speakers.Level - lastVolume) > 0.005) Notice($"Volume {Math.Round(speakers.Level * 100)}%");
+            lastVolume = speakers.Level;
+        }
         var app = Machine.OnCall();
         if (app != call)
         {
@@ -244,6 +260,19 @@ sealed partial class IslandWindow
                 list.Children.Add(Words($"Processor {Machine.Processor()}%", 12));
                 list.Children.Add(Words($"Memory {Machine.MemoryUsed()}%", 12));
                 list.Children.Add(Words(percent is { } p ? $"Battery {p}%" : "Mains power", 12));
+                return list;
+            }
+            case "tasks-manager":
+            {
+                var list = Titled("Busiest apps");
+                foreach (var (name, megabytes) in Machine.Biggest()) list.Children.Add(Words($"{name}  ·  {megabytes} MB", 11));
+                return list;
+            }
+            case "date":
+            {
+                var list = Titled(DateTime.Today.ToString("dddd"));
+                list.Children.Add(Words(DateTime.Today.Day.ToString(), 44, true));
+                list.Children.Add(Words(DateTime.Today.ToString("MMMM"), 12, false, 0.6));
                 return list;
             }
             case "weather":

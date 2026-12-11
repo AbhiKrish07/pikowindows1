@@ -338,7 +338,13 @@ public partial class App : Application
     void Apply()
     {
         if (Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is not { Length: > 0 }) Listen();
-        if (island is not null) island.Pill = settings.Pill;
+        if (island is not null)
+        {
+            island.Pill = settings.Pill;
+            island.VolumeNotices = settings.VolumeNotices;
+            island.QuickChanged = settings.Save;
+        }
+        WatchDownloads();
         if (island is not null) island.Follow = settings.FollowScreen;
         if (settings.ShowIsland) island?.AppWindow.Show(false);
         else island?.AppWindow.Hide();
@@ -623,6 +629,29 @@ public partial class App : Application
         settings.Save();
         Apply();
         return "Done.";
+    }
+
+    FileSystemWatcher? downloads;
+
+    /// Browsers write to a temporary name and rename it when done, so a rename or a finished new file is the end.
+    void WatchDownloads()
+    {
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        if (!settings.DownloadNotices || !Directory.Exists(folder) || Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is { Length: > 0 })
+        {
+            downloads?.Dispose();
+            downloads = null;
+            return;
+        }
+        if (downloads is not null) return;
+        var queue = DispatcherQueue.GetForCurrentThread();
+        downloads = new FileSystemWatcher(folder);
+        downloads.Renamed += (_, e) =>
+        {
+            if (Path.GetExtension(e.OldName)?.ToLowerInvariant() is not (".crdownload" or ".part" or ".tmp" or ".partial")) return;
+            queue.TryEnqueue(() => island?.Notice($"Downloaded {e.Name}"));
+        };
+        downloads.EnableRaisingEvents = true;
     }
 
     async void CheckForUpdates()

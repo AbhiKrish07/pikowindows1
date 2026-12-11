@@ -303,7 +303,36 @@ sealed partial class IslandWindow
                 SetMode(IslandMode.Closed);
                 host.Settings();
             };
-            ToolTipService.SetToolTip(face, add ? "Add an address or program in Settings" : what);
+            ToolTipService.SetToolTip(face, add ? "Add an address or program in Settings, or drop one here" : what);
+            if (!add)
+            {
+                var menu = new MenuFlyout();
+                var at = i;
+                void Entry(string text, Action change)
+                {
+                    var entry = new MenuFlyoutItem { Text = text };
+                    entry.Click += (_, _) => { change(); QuickChanged(); Refresh(); };
+                    menu.Items.Add(entry);
+                }
+                var all = host.Quick();
+                if (at > 0) Entry("Move earlier", () => (all[at - 1], all[at]) = (all[at], all[at - 1]));
+                if (at + 1 < all.Count) Entry("Move later", () => (all[at + 1], all[at]) = (all[at], all[at + 1]));
+                Entry("Remove", () => all.RemoveAt(at));
+                face.ContextFlyout = menu;
+            }
+            else
+            {
+                face.AllowDrop = true;
+                face.DragOver += (_, e) => { e.Handled = true; e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Link; };
+                face.Drop += async (_, e) =>
+                {
+                    e.Handled = true;
+                    if (!e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+                    foreach (var dropped in await e.DataView.GetStorageItemsAsync()) host.Quick().Insert(0, dropped.Path);
+                    QuickChanged();
+                    Refresh();
+                };
+            }
             var cell = new StackPanel { Spacing = 2 };
             cell.Children.Add(face);
             var label = Words(name, 9, false, add ? 0.55 : 1);
@@ -465,6 +494,12 @@ sealed partial class IslandWindow
                 try { await Windows.System.Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(item.Path)); }
                 catch (Exception e) { System.Diagnostics.Debug.WriteLine(e); }
             };
+            card.ContextFlyout = ShelfActions.Menu(item.Path!, made =>
+            {
+                if (made.Length == 0) { Notice("That didn't work on this file"); return; }
+                host.Store.Add(new Item(Kind.File, Path.GetFileName(made)) { Path = made });
+                Refresh();
+            });
             cards.Children.Add(card);
         }
         return Sideways(cards);
