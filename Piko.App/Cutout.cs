@@ -18,7 +18,9 @@ static class Cutout
     public static async Task Fetch(HttpClient http)
     {
         var bytes = await http.GetByteArrayAsync(Source);
-        if (bytes.Length is < 4_000_000 or > 6_000_000) throw new IOException("The download is not the model.");
+        // Only the exact file this was tested with.
+        if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) != "309C8469258DDA742793DCE0EBEA8E6DD393174F89934733ECC8B14C76F4DDD8")
+            throw new IOException("The download is not the model.");
         Directory.CreateDirectory(Path.GetDirectoryName(Model)!);
         await File.WriteAllBytesAsync(Model, bytes);
     }
