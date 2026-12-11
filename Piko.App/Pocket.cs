@@ -476,7 +476,7 @@ sealed class NotesWindow : Window
             }));
             var words = new StackPanel();
             words.Children.Add(Doodle.Text(task.Text, 13.5));
-            var detail = string.Join(" · ", new[] { task.Page, task.At?.LocalDateTime.ToString("d MMM, t") ?? "" }.Where(s => s.Length > 0));
+            var detail = string.Join(" · ", new[] { task.NoteTitle, task.At?.LocalDateTime.ToString("d MMM, t") ?? "" }.Where(s => s.Length > 0));
             if (detail.Length > 0) words.Children.Add(Doodle.Text(detail, 11.5, soft: true));
             words.Tapped += (_, _) => Select(task.NoteId);
             line.Children.Add(words);
