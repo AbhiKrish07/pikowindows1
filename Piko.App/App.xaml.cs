@@ -359,7 +359,10 @@ public partial class App : Application
                 foreach (var path in paths) store.Add(Item.ForFile(path));
                 island?.Refresh();
             });
-        else if (!settings.ShowPet)
+        if (pet is not null)
+            pet.Singing = () => ambientSettings.SingAlong && media.Playing && media.Lyrics.State == LyricsState.Synced && media.Lyrics.Song.Line(media.Elapsed + ambientSettings.LyricOffset) is { } line
+                ? media.Lyrics.Song.Lines[line].Text : null;
+        if (!settings.ShowPet)
         {
             pet?.Dispose();
             pet = null;

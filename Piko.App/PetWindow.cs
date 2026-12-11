@@ -162,6 +162,36 @@ sealed class PetWindow : IDisposable
         return area;
     }
 
+    /// The line being sung, shown in a bubble above Wisp, or null.
+    public Func<string?> Singing { get; set; } = () => null;
+    Layered? bubble;
+    string sung = "";
+
+    void Sing()
+    {
+        var line = Singing() ?? "";
+        var scale = Layered.GetDpiForSystem() / 96f;
+        int wide = (int)(260 * scale), tall = (int)(70 * scale);
+        var (x, y) = (surface.At.X + (side - wide) / 2, surface.At.Y - tall);
+        if (line == sung && (bubble is null || (bubble.At.X == x && bubble.At.Y == y))) return;
+        sung = line;
+        if (line.Length == 0) { bubble?.Dispose(); bubble = null; return; }
+        bubble ??= new Layered("Static", true, x, y, wide, tall);
+        bubble.At = new() { X = x, Y = y };
+        using (var s = bubble.Target.CreateDrawingSession())
+        {
+            s.Clear(Draw.Black(0));
+            var size = bubble.Target.Size;
+            s.FillRoundedRectangle(4, 4, (float)size.Width - 8, (float)size.Height - 8, 18, 18, Draw.Black(0.7));
+            using var font = Draw.Font(14, 600);
+            font.WordWrapping = Microsoft.Graphics.Canvas.Text.CanvasWordWrapping.WholeWord;
+            font.HorizontalAlignment = Microsoft.Graphics.Canvas.Text.CanvasHorizontalAlignment.Center;
+            font.VerticalAlignment = Microsoft.Graphics.Canvas.Text.CanvasVerticalAlignment.Center;
+            s.DrawText("♪ " + line, new Windows.Foundation.Rect(12, 4, size.Width - 24, size.Height - 8), Draw.White(1), font);
+        }
+        bubble.Present();
+    }
+
     public void Celebrate() => happyUntil = DateTime.UtcNow.AddSeconds(2);
 
     /// Twenty minutes with no keyboard or mouse and it dozes off.
@@ -181,6 +211,7 @@ sealed class PetWindow : IDisposable
             Wisp.Paint(s, half, half, 96, state, Environment.TickCount64 / 1000.0);
         }
         surface.Present();
+        Sing();
     }
 
     nint? Handle(nint window, uint message, nint wParam)
@@ -236,6 +267,7 @@ sealed class PetWindow : IDisposable
     public void Dispose()
     {
         timer.Stop();
+        bubble?.Dispose();
         surface.Dispose();
         current = null;
     }

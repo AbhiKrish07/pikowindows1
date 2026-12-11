@@ -1,3 +1,4 @@
+using Microsoft.Graphics.Canvas.Text;
 using System.Numerics;
 using System.Text.Json;
 using Microsoft.Graphics.Canvas.UI.Xaml;
@@ -12,7 +13,7 @@ using Windows.System;
 
 namespace Piko.App;
 
-enum Behind { Wallpaper, Picture, Cover }
+enum Behind { Wallpaper, Picture, Cover, Live }
 
 /// What ambient mode remembers, with the Mac's defaults.
 sealed class AmbientSettings
@@ -27,6 +28,9 @@ sealed class AmbientSettings
     public Behind Backdrop { get; set; } = Behind.Wallpaper;
     public string PicturePath { get; set; } = "";
     public bool DesktopLyrics { get; set; }
+    public double PictureBlur { get; set; }
+    public bool AllScreens { get; set; }
+    public bool SingAlong { get; set; }
     string file = "";
 
     public static AmbientSettings Load(string folder)
@@ -81,6 +85,13 @@ sealed class AmbientWindow : Window
         this.settings = settings;
         Title = "Piko ambient";
         if (settings.Backdrop == Behind.Picture) art.Picture = settings.PicturePath;
+        art.Blur = (float)settings.PictureBlur;
+        // See-through: the live desktop, frosted.
+        if (settings.Backdrop == Behind.Live)
+        {
+            SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();
+            root.Background = Parts.Black(0);
+        }
         root.Children.Add(canvas);
         canvas.Draw += Paint;
 
@@ -104,7 +115,7 @@ sealed class AmbientWindow : Window
         top.Children.Add(Parts.Round("\uE74A", "Lyrics earlier", 12, () => Shift(0.25)));
         top.Children.Add(Parts.Round("\uE74B", "Lyrics later", 12, () => Shift(-0.25)));
         var translate = new Button { Content = "Translate", Background = Parts.White(0.12), BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(14) };
-        ToolTipService.SetToolTip(translate, "Sends these lyrics to Wisp's model (Classic style)");
+        ToolTipService.SetToolTip(translate, "Sends these lyrics to Wisp's model");
         translate.Click += async (_, _) =>
         {
             if (Translator is null || song is null || song.Lines.Count == 0) return;
@@ -267,14 +278,15 @@ sealed class AmbientWindow : Window
         {
             LyricStyle.Classic => 0.42, LyricStyle.Stars => 0.34, LyricStyle.Cards => 0.55, LyricStyle.Notebook => 0.22, LyricStyle.Tide => 0.5, _ => null,
         };
-        if (shade is { } dim)
+        if (shade is { } dim && settings.Backdrop == Behind.Live) s.FillRectangle(0, 0, (float)w, (float)h, Draw.Black(dim * 0.7));
+        else if (shade is { } dim2)
         {
             // Album art is shown as it is, only shaded enough to read over.
             var album = settings.Backdrop == Behind.Cover ? art.Cover : null;
             if ((album ?? art.Wallpaper) is { } picture) Draw.Fill(s, picture, new(0, 0, w, h));
             // As on the Mac: the picture takes a little of the cover's colour, then the full shade.
             if (album is null) s.FillRectangle(0, 0, (float)w, (float)h, Draw.Fade(art.Card, 0.45));
-            s.FillRectangle(0, 0, (float)w, (float)h, Draw.Black(album is null ? dim : Math.Min(dim, 0.32)));
+            s.FillRectangle(0, 0, (float)w, (float)h, Draw.Black(album is null ? dim2 : Math.Min(dim2, 0.32)));
         }
         var m = new Moment(art, media.Lyrics.Song, lyricTime, ears.Beat(media.Lyrics.Song.Pulse(lyricTime)), w, h, media.Title, media.Artist, media.Duration, media.Playing);
         switch (style)
@@ -288,6 +300,16 @@ sealed class AmbientWindow : Window
             case LyricStyle.Cinema: Styles.Cinema(s, m); break;
             case LyricStyle.Widgets: Styles.Widgets(s, m); break;
             case LyricStyle.Sleeve: Styles.Sleeve(s, m); break;
+        }
+        // Classic puts the translation under each line; the other styles show it along the bottom.
+        if (style != LyricStyle.Classic && translated is { } made && media.Lyrics.Song == song && media.Lyrics.Song.Line(lyricTime) is { } line && line < made.Count)
+        {
+            using var font = Draw.Font(22, 600);
+            font.HorizontalAlignment = CanvasHorizontalAlignment.Center;
+            font.WordWrapping = CanvasWordWrapping.WholeWord;
+            var box = new Windows.Foundation.Rect(w * 0.1, h - 190, w * 0.8, 70);
+            s.DrawText(made[line], new Windows.Foundation.Rect(box.X + 2, box.Y + 2, box.Width, box.Height), Draw.Black(0.7), font);
+            s.DrawText(made[line], box, Draw.White(0.9), font);
         }
     }
 

@@ -14,7 +14,8 @@ sealed class DesktopLyrics : IDisposable
 
     readonly NowPlaying media;
     readonly AmbientSettings settings;
-    readonly Layered surface;
+    readonly List<Layered> surfaces = [];
+    Layered surface = null!;
     readonly DispatcherQueueTimer timer;
     readonly Art art = new();
     readonly Ears ears = new();
@@ -25,7 +26,17 @@ sealed class DesktopLyrics : IDisposable
     {
         this.media = media;
         this.settings = settings;
-        surface = new Layered("Static", true, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), onDesktop: true);
+        if (settings.AllScreens)
+        {
+            // Indexed: this list fails when walked with foreach.
+            var screens = Microsoft.UI.Windowing.DisplayArea.FindAll();
+            for (var i = 0; i < screens.Count; i++)
+            {
+                var b = screens[i].OuterBounds;
+                surfaces.Add(new Layered("Static", true, b.X, b.Y, b.Width, b.Height, onDesktop: true));
+            }
+        }
+        else surfaces.Add(new Layered("Static", true, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), onDesktop: true));
         timer = queue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(80);
         timer.Tick += async (_, _) => await Frame();
@@ -60,6 +71,12 @@ sealed class DesktopLyrics : IDisposable
         var key = shows ? $"{artFor}{settings.Style}{song.Line(time)}{media.Playing}" : "";
         if (!moving && key == drawn) return;
         drawn = key;
+        foreach (var one in surfaces) Draw1(one, shows, song, time);
+    }
+
+    void Draw1(Layered one, bool shows, Song song, double time)
+    {
+        surface = one;
         using (var s = surface.Target.CreateDrawingSession())
         {
             s.Clear(Draw.Black(0));
@@ -97,6 +114,6 @@ sealed class DesktopLyrics : IDisposable
     public void Dispose()
     {
         timer.Stop();
-        surface.Dispose();
+        foreach (var one in surfaces) one.Dispose();
     }
 }

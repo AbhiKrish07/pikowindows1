@@ -167,7 +167,7 @@ sealed class SettingsWindow : Window
         offset.ValueChanged += (_, e) => { ambient.LyricOffset = e.NewValue; ambient.Save(); };
         panel.Children.Add(offset);
         var behind = new ComboBox { Header = "Behind ambient mode", MinWidth = 200 };
-        foreach (var name in new[] { "My wallpaper", "My picture", "Album art" }) behind.Items.Add(name);
+        foreach (var name in new[] { "My wallpaper", "My picture", "Album art", "See-through (frosted)" }) behind.Items.Add(name);
         behind.SelectedIndex = (int)ambient.Backdrop;
         behind.SelectionChanged += (_, _) => { ambient.Backdrop = (Behind)behind.SelectedIndex; ambient.Save(); };
         panel.Children.Add(behind);
@@ -183,6 +183,11 @@ sealed class SettingsWindow : Window
             behind.SelectedIndex = (int)Behind.Picture;
         };
         panel.Children.Add(choose);
+        var blur = new Slider { Header = "Blur the picture", Minimum = 0, Maximum = 40, Value = ambient.PictureBlur };
+        blur.ValueChanged += (_, e) => { ambient.PictureBlur = e.NewValue; ambient.Save(); };
+        panel.Children.Add(blur);
+        Switch("Desktop lyrics on every screen (applies when switched on again)", ambient.AllScreens, v => { ambient.AllScreens = v; ambient.Save(); applied(); });
+        Switch("Wisp sings along above the pet", ambient.SingAlong, v => { ambient.SingAlong = v; ambient.Save(); });
 
         Head("Claude Code");
         var claude = new Button();

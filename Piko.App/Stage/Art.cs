@@ -21,6 +21,7 @@ sealed class Art
     public CanvasBitmap? Cover, Wallpaper;
     /// A chosen picture to use in place of the wallpaper.
     public string Picture = "";
+    public float Blur;
     /// A small, heavily blurred copy of the cover.
     public CanvasRenderTarget? Soft;
     public Color Glow, Second, Card;
@@ -38,6 +39,13 @@ sealed class Art
         {
             var file = File.Exists(Picture) ? Picture : SystemParametersInfoW(0x0073, (uint)path.Capacity, path, 0) ? path.ToString() : "";
             if (File.Exists(file)) Wallpaper = await CanvasBitmap.LoadAsync(device, file);
+            if (Blur > 0 && Wallpaper is { } sharp)
+            {
+                var blurred = new CanvasRenderTarget(device, (float)sharp.Size.Width, (float)sharp.Size.Height, 96);
+                using (var s = blurred.CreateDrawingSession())
+                    s.DrawImage(new GaussianBlurEffect { Source = sharp, BlurAmount = Blur, BorderMode = EffectBorderMode.Hard });
+                Wallpaper = blurred;
+            }
         }
         if (media.CoverBytes is not { } bytes) return;
         using var stream = new MemoryStream(bytes);
