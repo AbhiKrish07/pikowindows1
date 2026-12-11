@@ -83,6 +83,8 @@ public static class AskFirst
             "notch_browser" when V("action") == "type" => ("Type this on the web page?", $"{Shown(V("query"))}\n\nInto: {V("into")}"),
             "screen" when V("action") == "click" => ("Click this in your window?", Shown(V("name"))),
             "screen" when V("action") == "type" => ("Type this into your window?", Shown(V("value"))),
+            "calendar" when V("action") == "add" => ("Add this to your calendar?", $"{Shown(V("title"))}\n{V("start")} to {V("end")}"),
+            "gmail" when V("action") == "draft" => ("Save this draft in Gmail?", $"To: {Shown(V("to"))}\n{Shown(V("subject"))}\n\n{Shown(V("body"))}"),
             "whatsapp_message" => ("Open WhatsApp with this message?", $"{V("to")}\n\n{Shown(V("message"))}"),
             "github" when V("action") == "create_issue" => ("Create this GitHub issue?", $"{V("repo")}: {Shown(V("title"))}\n\n{Shown(V("body"))}"),
             "linear" when V("action") == "create_issue" => ("Create this Linear issue?", $"{Shown(V("title"))}\n\n{Shown(V("description"))}"),

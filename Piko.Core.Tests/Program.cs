@@ -793,6 +793,18 @@ Test("tidy, split screen and Claude limits", () =>
     True(ClaudeBridge.Edited(ClaudeBridge.Edited([], "p", true), "p", false)["statusLine"] is null);
 });
 
+Test("google sign-in only accepts its own state; mail and calendar ask first", () =>
+{
+    Equal("abc", Google.Code("GET /?state=s1&code=abc HTTP/1.1", "s1"));
+    True(Google.Code("GET /?state=other&code=abc HTTP/1.1", "s1") is null);
+    True(Google.Code("GET /favicon.ico HTTP/1.1", "s1") is null);
+    var url = Google.SignInUrl("id", "http://127.0.0.1:5", "s1", "verifier");
+    True(url.Contains("code_challenge_method=S256") && !url.Contains("verifier&"));
+    True(AskFirst.Question("gmail", new JsonObject { ["action"] = "draft" }) is not null);
+    True(AskFirst.Question("calendar", new JsonObject { ["action"] = "add" }) is not null);
+    True(AskFirst.Question("gmail", new JsonObject { ["action"] = "search" }) is null);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

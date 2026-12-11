@@ -126,7 +126,7 @@ sealed class WispWindow : Window, IConfirm
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 Path.Combine(home, "Downloads"),
             ], this, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "tidy-undo.json"));
-        Tool[] tools = [tidy, SplitScreen.Tool, screen!.Tool, .. connectors.Tools(), .. Memories.Tools(store), routines.Tool, knowledge.Tool, .. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
+        Tool[] tools = [tidy, SplitScreen.Tool, screen!.Tool, .. connectors.Tools(), .. Mail.Tools(), .. Memories.Tools(store), routines.Tool, knowledge.Tool, .. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
         var made = new Piko.Assistant.Agent(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel, tools, this,
             Piko.Assistant.Agent.SystemPrompt(DateTime.Now, System.Globalization.CultureInfo.CurrentUICulture.EnglishName) + Memories.Known(store));
         made.Status += s => status.Text = s;
@@ -164,6 +164,10 @@ sealed class WispWindow : Window, IConfirm
         await Voice.Speak(answer);
     }
 
+    Google? google;
+    Google Mail => google ??= new Google(Http, name => Secrets.Read(name), Secrets.Save,
+        url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }));
+
     /// Tokens go to Windows Credential Manager. An empty box leaves what is there.
     async Task ConnectApps()
     {
@@ -173,6 +177,22 @@ sealed class WispWindow : Window, IConfirm
             Header = $"{char.ToUpper(name[0])}{name[1..]} token{(Secrets.Read(name) is null ? "" : " (saved)")}",
         })).ToList();
         foreach (var (_, box) in boxes) panel.Children.Add(box);
+        var client = new PasswordBox { Header = $"Google client ID{(Secrets.Read("googleClientId") is null ? "" : " (saved)")}" };
+        var clientSecret = new PasswordBox { Header = $"Google client secret{(Secrets.Read("googleClientSecret") is null ? "" : " (saved)")}" };
+        boxes.Add(("googleClientId", client));
+        boxes.Add(("googleClientSecret", clientSecret));
+        panel.Children.Add(client);
+        panel.Children.Add(clientSecret);
+        var signIn = new Button { Content = Mail.Connected ? "Google connected · sign in again" : "Sign in with Google" };
+        signIn.Click += async (_, _) =>
+        {
+            if (client.Password.Trim().Length > 0) Secrets.Save("googleClientId", client.Password.Trim());
+            if (clientSecret.Password.Trim().Length > 0) Secrets.Save("googleClientSecret", clientSecret.Password.Trim());
+            signIn.Content = "Waiting for your browser…";
+            signIn.Content = await Mail.SignIn() ?? "Google connected";
+            agent = null;
+        };
+        panel.Children.Add(signIn);
         var dialog = new ContentDialog
         {
             XamlRoot = root.XamlRoot, Title = "Connect apps", Content = new ScrollViewer { Content = panel, MaxHeight = 320 },

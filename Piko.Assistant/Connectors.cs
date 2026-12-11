@@ -7,7 +7,7 @@ namespace Piko.Assistant;
 
 /// GitHub, Linear, Notion, Slack, Todoist and WhatsApp as tools. Port of Integrations.swift.
 /// A tool is offered only when its token has been saved. Anything sent in your name is
-/// shown to you first (see AskFirst). Google needs a sign-in set-up and is not ported.
+/// shown to you first (see AskFirst). Google is in Google.cs.
 public sealed class Connectors(HttpClient http, Func<string, string?> secret, Action<string> open)
 {
     public static readonly string[] Names = ["github", "linear", "notion", "slack", "todoist"];
