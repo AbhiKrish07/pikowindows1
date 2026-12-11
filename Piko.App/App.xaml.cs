@@ -337,7 +337,7 @@ public partial class App : Application
     /// Shows or hides the pet and the island as the settings say.
     void Apply()
     {
-        if (Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is not { Length: > 0 }) Listen();
+        if (Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is not { Length: > 0 }) ApplyVoice();
         if (island is not null)
         {
             island.Pill = settings.Pill;
@@ -554,7 +554,7 @@ public partial class App : Application
         }).Show();
     }
 
-    void Listen()
+    void ApplyVoice()
     {
         var queue = DispatcherQueue.GetForCurrentThread();
         Voice.Quiet = !settings.Speaks;
