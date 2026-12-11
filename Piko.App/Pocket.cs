@@ -6,280 +6,550 @@ using Piko.Core;
 
 namespace Piko.App;
 
-/// The pocket, laid out like the Mac's Studio: a sidebar of views and folders, the chosen list or page,
-/// and one bar that takes anything.
+/// What the workspace's header buttons do, given by the app.
+sealed record PocketActions(Action Ambient, Action Settings, Action Wisp, Action<int> Theme, string Notes);
+
+/// The pocket. Port of the Mac's StudioWorkspace (Studio.swift): pages in the middle, everything else one
+/// click away in the sidebar. Every theme shares the layout; only the paint differs.
 sealed class NotesWindow : Window
 {
     readonly Store store;
     readonly Vault vault;
-    readonly TextBox search = new() { PlaceholderText = "Search" };
-    readonly StackPanel side = new() { Spacing = 2 };
-    readonly Grid main = new() { Padding = new Thickness(24, 16, 24, 12), RowSpacing = 10 };
-    readonly TextBox add = new() { PlaceholderText = "Add a note, link, \"remember …\" or \"remind me …\"" };
-    readonly NoteEditor editor = new();
-    PocketView view = PocketView.Home;
-    string folder = "";
-    Guid? current;
+    readonly PocketActions actions;
+    readonly Grid root = new();
+    readonly TextBox search = new() { PlaceholderText = "Quick search", FontSize = 12.5, MinHeight = 28 };
+    readonly TextBox add = new() { PlaceholderText = "Add a note, link, “remember …” or “remind me …”", FontSize = 13.5 };
+    readonly StackPanel side = new() { Spacing = 1 };
+    readonly Grid content = new();
+    readonly Stack<(PocketView, string, Guid?)> back = new();
+    readonly HashSet<string> closed = [];
+    NoteEditor editor = new();
+    PocketView view = PocketView.All;
+    string argument = "";
+    Guid? open;
     bool reading;
 
-    public NotesWindow(Store store, Vault vault)
+    public NotesWindow(Store store, Vault vault, PocketActions actions)
     {
         this.store = store;
         this.vault = vault;
+        this.actions = actions;
         Title = "Piko";
-        var left = new Grid { RowSpacing = 8, Padding = new Thickness(12) };
-        foreach (var height in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
-            left.RowDefinitions.Add(new RowDefinition { Height = height });
-        left.Children.Add(search);
-        var scroll = new ScrollViewer { Content = side };
-        Grid.SetRow(scroll, 1);
-        left.Children.Add(scroll);
-        var fresh = Quiet("＋  New page", NewPage);
-        Grid.SetRow(fresh, 2);
-        left.Children.Add(fresh);
+        ExtendsContentIntoTitleBar = true;
+        Content = root;
+        this.Size(1040, 700);
+        search.TextChanged += (_, _) => ShowContent();
+        add.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) Add(); };
+        Build();
+    }
 
-        var right = new Grid { RowSpacing = 0 };
-        right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        right.Children.Add(main);
-        add.Margin = new Thickness(24, 0, 24, 14);
-        Grid.SetRow(add, 1);
-        right.Children.Add(add);
-
-        var root = new Grid { Background = Doodle.Background, RequestedTheme = Doodle.Mode };
+    /// Made again when the theme changes.
+    void Build()
+    {
+        foreach (var kept in new FrameworkElement[] { search, add, side, content })
+            if (kept.Parent is Border border) border.Child = null;
+            else if (kept.Parent is Panel panel) panel.Children.Remove(kept);
+            else if (kept.Parent is ScrollViewer scroll) scroll.Content = null;
+        editor = new NoteEditor();
+        editor.Changed += Keep;
+        root.Children.Clear();
+        root.ColumnDefinitions.Clear();
+        root.Background = Doodle.Background;
+        root.RequestedTheme = Doodle.Mode;
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        root.Children.Add(left);
-        Grid.SetColumn(right, 1);
-        root.Children.Add(right);
-        Content = root;
-        this.Size(980, 660);
 
-        search.TextChanged += (_, _) => { current = null; Reload(); };
-        add.KeyDown += (_, e) =>
+        var left = new Grid { Padding = new Thickness(8, 38, 8, 10) };
+        Rows(left, GridLength.Auto, GridLength.Auto, Star);
+        var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8, 0, 8, 10) };
+        name.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse
         {
-            if (e.Key != Windows.System.VirtualKey.Enter || add.Text.Trim().Length == 0) return;
-            var c = CaptureParser.Parse(add.Text.Trim());
-            Item? item = c.Kind switch
+            Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Center,
+            Fill = new LinearGradientBrush
             {
-                CaptureKind.Note => new Item(Kind.Note, c.Text),
-                CaptureKind.Link => new Item(Kind.Link, c.Text),
-                CaptureKind.Memory => new Item(Kind.Memory, c.Text),
-                CaptureKind.Reminder => new Item(Kind.Reminder, c.Text, c.At),
-                _ => null,
-            };
-            if (item is null) { add.Header = "Add a time, such as \"at 5pm\"."; return; }
-            add.Header = null;
-            if (view == PocketView.Folder) item.Folder = folder;
-            store.Add(item);
-            add.Text = "";
-            Reload();
-        };
-        editor.Changed += Keep;
+                GradientStops =
+                {
+                    new GradientStop { Color = Windows.UI.Color.FromArgb(255, 0x9A, 0xC8, 0xFF), Offset = 0 },
+                    new GradientStop { Color = Windows.UI.Color.FromArgb(255, 0x6A, 0x5C, 0xE0), Offset = 1 },
+                },
+            },
+        });
+        name.Children.Add(Doodle.Text("Piko", 14, bold: true));
+        Put(left, name, 0);
+        var finder = new Grid { ColumnSpacing = 6, Margin = new Thickness(0, 0, 0, 8) };
+        Columns(finder, Star, GridLength.Auto);
+        finder.Children.Add(Doodle.Box(Doodle.Bare(search)));
+        var fresh = Icon("", "New page", () => NewPage());
+        var freshBox = Doodle.Box(fresh);
+        Grid.SetColumn(freshBox, 1);
+        finder.Children.Add(freshBox);
+        Put(left, finder, 1);
+        Put(left, new ScrollViewer { Content = side, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden }, 2);
+        var leftEdge = new Border { Child = left, BorderBrush = Doodle.Line, BorderThickness = new Thickness(0, 0, 1, 0) };
+        root.Children.Add(leftEdge);
+        Grid.SetColumn(content, 1);
+        root.Children.Add(content);
         Reload();
     }
 
-    static Button Quiet(string text, Action run)
+    static GridLength Star => new(1, GridUnitType.Star);
+    static void Rows(Grid grid, params GridLength[] heights) { foreach (var h in heights) grid.RowDefinitions.Add(new RowDefinition { Height = h }); }
+    static void Columns(Grid grid, params GridLength[] widths) { foreach (var w in widths) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = w }); }
+    static void Put(Grid grid, FrameworkElement child, int row) { Grid.SetRow(child, row); grid.Children.Add(child); }
+
+    static Button Icon(string glyph, string tip, Action run)
     {
-        var button = new Button
-        {
-            Content = text, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-            Background = new SolidColorBrush(Draw.Black(0)), BorderThickness = new Thickness(0),
-        };
+        var button = Doodle.Plain(new Button { Content = new FontIcon { Glyph = glyph, FontSize = 12 }, Width = 28, Height = 28, Padding = new Thickness(0) });
+        ToolTipService.SetToolTip(button, tip);
         button.Click += (_, _) => run();
         return button;
     }
 
-    static TextBlock Words(string text, double size, bool soft = false, bool bold = false) => new()
+    void Go(PocketView to, string with = "", Guid? page = null)
     {
-        Text = text, FontSize = size, Foreground = soft ? Doodle.Soft : Doodle.Ink, TextTrimming = TextTrimming.CharacterEllipsis,
-        FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-    };
-
-    void Go(PocketView to, string inFolder = "")
-    {
-        view = to;
-        folder = inFolder;
-        current = null;
-        Reload();
-    }
-
-    public void Select(Guid id)
-    {
-        current = id;
+        back.Push((view, argument, open));
+        (view, argument, open) = (to, with, page);
         search.Text = "";
         Reload();
     }
 
-    public void NewPage()
+    public void Select(Guid id) => Go(view, argument, id);
+
+    public void NewPage(string? folder = null)
     {
-        var page = new Item(Kind.Note, "") { Folder = view == PocketView.Folder ? folder : null };
+        var page = new Item(Kind.Note, "") { Folder = folder ?? (view == PocketView.Folder ? argument : null) };
         store.Add(page);
-        current = page.Id;
         reading = false;
-        search.Text = "";
-        Reload();
+        Go(view, argument, page.Id);
         editor.Focus();
     }
 
-    Item? Page => store.Items.FirstOrDefault(i => i.Id == current && i.Kind == Kind.Note);
+    /// Today's journal page, made the first time it is opened.
+    void Journal()
+    {
+        var day = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        if (store.Items.FirstOrDefault(i => i.Kind == Kind.Note && i.Folder == "Journal" && i.Heading == day) is { } found) { Select(found.Id); return; }
+        var page = new Item(Kind.Note, day + "\n") { Folder = "Journal" };
+        store.Add(page);
+        Select(page.Id);
+    }
+
+    Item? Page => store.Items.FirstOrDefault(i => i.Id == open);
 
     public void Reload()
     {
         Sidebar();
-        main.Children.Clear();
-        main.RowDefinitions.Clear();
-        if (Page is { } page) ShowPage(page);
-        else ShowList();
+        ShowContent();
     }
+
+    void Row(string text, string glyph, bool selected, Action run, int count = 0, double indent = 0)
+    {
+        var line = new Grid { ColumnSpacing = 8 };
+        Columns(line, GridLength.Auto, Star, GridLength.Auto);
+        line.Children.Add(new FontIcon { Glyph = glyph, FontSize = 12, Foreground = selected ? Doodle.Ink : Doodle.Soft });
+        var label = Doodle.Text(text, 13, bold: selected);
+        Grid.SetColumn(label, 1);
+        line.Children.Add(label);
+        if (count > 0)
+        {
+            var number = Doodle.Text(count.ToString(), 11, soft: true);
+            Grid.SetColumn(number, 2);
+            line.Children.Add(number);
+        }
+        var button = Doodle.Plain(new Button
+        {
+            Content = line, Height = 28, Padding = new Thickness(8 + indent, 0, 8, 0), CornerRadius = new CornerRadius(6),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        }, selected ? Doodle.Wash(0.08) : null);
+        button.Click += (_, _) => run();
+        side.Children.Add(button);
+    }
+
+    void Header(string text)
+    {
+        var label = Doodle.Text(text, 11, soft: true, bold: true);
+        label.Margin = new Thickness(8, 14, 8, 3);
+        side.Children.Add(label);
+    }
+
+    static string Glyph(Kind kind) => kind switch { Kind.Link => "", Kind.File => "", Kind.Memory => "", Kind.Reminder => "", _ => "" };
+    static string Plural(Kind kind) => kind == Kind.Memory ? "Memories" : kind + "s";
 
     void Sidebar()
     {
         side.Children.Clear();
         var now = DateTimeOffset.Now;
-        void Row(string title, PocketView to, string inFolder = "")
-        {
-            var count = PocketViews.Items(store, to, inFolder, "", now).Count;
-            var button = Quiet(count > 0 ? $"{title}   {count}" : title, () => Go(to, inFolder));
-            if (view == to && folder == inFolder && current is null) button.Background = new SolidColorBrush(Draw.Fade(Doodle.Ink.Color, 0.1));
-            side.Children.Add(button);
-        }
-        Row("Home", PocketView.Home);
-        Row("Today", PocketView.Today);
-        side.Children.Add(Words("Pocket", 11, soft: true));
-        Row("Notes", PocketView.Notes);
-        Row("Links", PocketView.Links);
-        Row("Files", PocketView.Files);
-        Row("Memories", PocketView.Memories);
-        Row("Reminders", PocketView.Reminders);
-        if (store.Folders.Count > 0) side.Children.Add(Words("Folders", 11, soft: true));
-        foreach (var name in store.Folders) Row(name, PocketView.Folder, name);
-        Row("Trash", PocketView.Trash);
-    }
+        bool At(PocketView v, string with = "") => open is null && view == v && argument == with;
+        var notes = store.Items.Where(i => i.Kind == Kind.Note).ToList();
+        Row("All pages", "", At(PocketView.All), () => Go(PocketView.All), notes.Count);
+        Row("Journal", "", Page?.Folder == "Journal", Journal);
+        Row("Tasks", "", At(PocketView.Tasks), () => Go(PocketView.Tasks), Tasks.Open(store.Items).Count);
+        Row("Due today", "", At(PocketView.Today), () => Go(PocketView.Today), PocketViews.Items(store, PocketView.Today, "", now).Count);
 
-    void ShowList()
-    {
-        main.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        main.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        main.Children.Add(Words(view == PocketView.Folder ? folder : view.ToString(), 28, bold: true));
-        var rows = new StackPanel { Spacing = 2 };
-        var items = PocketViews.Items(store, view, folder, search.Text, DateTimeOffset.Now);
-        if (view is PocketView.Home or PocketView.Folder)
-            foreach (var group in items.GroupBy(i => i.Kind).OrderBy(g => g.Key))
+        var favorites = notes.Where(i => i.Pinned == true).ToList();
+        if (favorites.Count > 0) Header("Favorites");
+        foreach (var page in favorites) Row(page.Title, "", open == page.Id, () => Select(page.Id));
+
+        Header("Organize");
+        foreach (var folder in store.Folders)
+        {
+            Row(folder, closed.Contains(folder) ? "" : "", At(PocketView.Folder, folder), () =>
             {
-                rows.Children.Add(Words($"{group.Key}s  {group.Count()}".Replace("Memorys", "Memories"), 12, soft: true, bold: true));
-                foreach (var item in group.Take(100)) rows.Children.Add(Line(item));
-            }
-        else foreach (var item in items.Take(300)) rows.Children.Add(Line(item));
-        if (items.Count == 0) rows.Children.Add(Words(search.Text.Length > 0 ? "Nothing matches." : "Nothing here yet.", 13, soft: true));
-        var scroll = new ScrollViewer { Content = rows };
-        Grid.SetRow(scroll, 1);
-        main.Children.Add(scroll);
+                if (At(PocketView.Folder, folder) && !closed.Remove(folder)) closed.Add(folder);
+                Go(PocketView.Folder, folder);
+            });
+            if (!closed.Contains(folder))
+                foreach (var page in notes.Where(i => i.Folder == folder).Take(8)) Row(page.Title, "", open == page.Id, () => Select(page.Id), 0, 22);
+        }
+
+        Header("Collected");
+        foreach (var kind in new[] { Kind.Link, Kind.File, Kind.Memory, Kind.Reminder })
+            Row(Plural(kind), Glyph(kind), At(PocketView.Kind, kind.ToString()), () => Go(PocketView.Kind, kind.ToString()),
+                PocketViews.Items(store, PocketView.Kind, kind.ToString(), now).Count);
+
+        var tags = PocketViews.Tags(store);
+        if (tags.Count > 0) Header("Tags");
+        foreach (var tag in tags) Row(tag[1..], "", At(PocketView.Tag, tag), () => Go(PocketView.Tag, tag));
+
+        Header("");
+        Row("Notes folder", "", false, () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(actions.Notes) { UseShellExecute = true }));
+        Row("Trash", "", At(PocketView.Trash), () => Go(PocketView.Trash), store.Trash.Count);
     }
 
-    UIElement Line(Item item)
+    string Heading => view switch
     {
-        var line = new Grid { ColumnSpacing = 8, Padding = new Thickness(4, 5, 4, 5), Background = new SolidColorBrush(Draw.Black(0)) };
-        foreach (var width in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
-            line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-        void Place(FrameworkElement e, int column)
+        PocketView.All => "All pages",
+        PocketView.Tasks => "Tasks",
+        PocketView.Today => "Due today",
+        PocketView.Trash => "Trash",
+        PocketView.Kind => Plural(Enum.Parse<Kind>(argument)),
+        _ => argument,
+    };
+
+    UIElement TopBar()
+    {
+        var bar = new Grid { Padding = new Thickness(14, 30, 14, 10), ColumnSpacing = 6 };
+        Columns(bar, GridLength.Auto, Star, GridLength.Auto);
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var previous = Icon("", "Back", () =>
         {
-            e.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(e, column);
-            line.Children.Add(e);
-        }
-        if (item.Kind == Kind.Reminder && view != PocketView.Trash)
-        {
-            var done = new CheckBox { IsChecked = item.Done, MinWidth = 0 };
-            done.Click += (_, _) => { store.Update(item.Id, i => i.Done = done.IsChecked == true); Reload(); };
-            Place(done, 0);
-        }
-        else Place(new FontIcon { FontSize = 13, Glyph = item.Kind switch { Kind.Link => "", Kind.File => "", Kind.Memory => "", Kind.Reminder => "", _ => "" } }, 0);
-        var text = Words(item.Title, 14);
-        text.Tapped += (_, _) => Open(item);
-        Place(text, 1);
-        Place(Words((item.Due ?? item.Created).LocalDateTime.ToString(item.Due is null ? "MMM d" : "MMM d, t"), 11, soft: true), 2);
-        var trash = view == PocketView.Trash;
-        var button = new Button { Content = new FontIcon { Glyph = trash ? "" : "", FontSize = 12 }, Background = new SolidColorBrush(Draw.Black(0)), BorderThickness = new Thickness(0) };
-        ToolTipService.SetToolTip(button, trash ? "Put back" : "Delete");
-        button.Click += (_, _) =>
-        {
-            if (trash) store.Restore(item.Id);
-            else store.Remove(item.Id);
+            if (!back.TryPop(out var last)) return;
+            (view, argument, open) = last;
             Reload();
-        };
-        Place(button, 3);
-        return line;
+        });
+        previous.IsEnabled = back.Count > 0;
+        left.Children.Add(previous);
+        var page = Page;
+        if (page?.Folder is { } folder) left.Children.Add(Doodle.Text(folder + "  /", 13, soft: true));
+        left.Children.Add(Doodle.Text(page is null ? Heading : page.Title, 13, bold: true));
+        if (page is { Kind: Kind.Note })
+        {
+            left.Children.Add(Icon(page.Pinned == true ? "" : "", page.Pinned == true ? "Remove from favorites" : "Add to favorites",
+                () => { store.Update(page.Id, i => i.Pinned = i.Pinned == true ? null : true); Reload(); }));
+            left.Children.Add(PageMenu(page));
+        }
+        bar.Children.Add(left);
+
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var themes = new MenuFlyout();
+        for (var i = 0; i < Doodle.Names.Length; i++)
+        {
+            var index = i;
+            var item = new MenuFlyoutItem { Text = Doodle.Names[i] };
+            item.Click += (_, _) => { actions.Theme(index); Build(); };
+            themes.Items.Add(item);
+        }
+        static StackPanel Labelled(string glyph, string text)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            row.Children.Add(new FontIcon { Glyph = glyph, FontSize = 12 });
+            row.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+            return row;
+        }
+        var theme = Doodle.Pill(Labelled("", Doodle.Names[Doodle.Theme]), null);
+        theme.Flyout = themes;
+        right.Children.Add(theme);
+        right.Children.Add(Doodle.Pill(Labelled("", "Ambient"), actions.Ambient));
+        right.Children.Add(Doodle.Pill(Labelled("", "Settings"), actions.Settings));
+        right.Children.Add(Icon("", "Ask Wisp", actions.Wisp));
+        Grid.SetColumn(right, 2);
+        bar.Children.Add(right);
+        return new Border { Child = bar, BorderBrush = Doodle.Line, BorderThickness = new Thickness(0, 0, 0, 1) };
     }
 
-    async void Open(Item item)
+    Button PageMenu(Item page)
     {
-        if (view == PocketView.Trash) return;
-        if (item.Kind == Kind.Note) { current = item.Id; Reload(); return; }
-        try
-        {
-            if (item.Kind == Kind.Link && Uri.TryCreate(item.Text.Trim(), UriKind.Absolute, out var url) && url.Scheme is "http" or "https")
-                await Windows.System.Launcher.LaunchUriAsync(url);
-            else if (item.Kind == Kind.File && item.Path is { } path)
-                await Windows.System.Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(path));
-        }
-        catch (Exception e) { System.Diagnostics.Debug.WriteLine(e); } // moved or deleted
-    }
-
-    void ShowPage(Item page)
-    {
-        main.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        main.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        void Tool(string title, Action run)
-        {
-            var button = new Button { Content = title };
-            button.Click += (_, _) => run();
-            bar.Children.Add(button);
-        }
-        Tool("‹ Back", () => { current = null; Reload(); });
-
         var menu = new MenuFlyout();
+        MenuFlyoutItem Entry(string text, Action run)
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += (_, _) => run();
+            return item;
+        }
         void Move(string? to)
         {
             store.Update(page.Id, i => i.Folder = to);
             Reload();
         }
-        var none = new MenuFlyoutItem { Text = "No folder" };
-        none.Click += (_, _) => Move(null);
-        menu.Items.Add(none);
-        foreach (var name in store.Folders)
-        {
-            var item = new MenuFlyoutItem { Text = name };
-            item.Click += (_, _) => Move(name);
-            menu.Items.Add(item);
-        }
-        var make = new MenuFlyoutItem { Text = "New folder…" };
-        make.Click += async (_, _) =>
+        var move = new MenuFlyoutSubItem { Text = "Move to" };
+        move.Items.Add(Entry("No folder", () => Move(null)));
+        foreach (var name in store.Folders) move.Items.Add(Entry(name, () => Move(name)));
+        move.Items.Add(Entry("New folder…", async () =>
         {
             var name = new TextBox { PlaceholderText = "Folder name" };
-            var dialog = new ContentDialog { XamlRoot = main.XamlRoot, Title = "New folder", Content = name, PrimaryButtonText = "Move page there", CloseButtonText = "Cancel" };
+            var dialog = new ContentDialog { XamlRoot = root.XamlRoot, Title = "New folder", Content = name, PrimaryButtonText = "Move page there", CloseButtonText = "Cancel" };
             if (await dialog.ShowAsync() == ContentDialogResult.Primary && name.Text.Trim().Length > 0) Move(name.Text.Trim());
-        };
-        menu.Items.Add(make);
-        bar.Children.Add(new Button { Content = page.Folder ?? "No folder", Flyout = menu });
+        }));
+        menu.Items.Add(move);
+        menu.Items.Add(Entry("Copy", () => Copy(page.Text)));
+        menu.Items.Add(Entry("Add picture…", AddPicture));
+        menu.Items.Add(Entry("Add table", () => Append("| Item | Notes |\n| --- | --- |\n|  |  |")));
+        menu.Items.Add(Entry(reading ? "Edit page" : "Show pictures and tables", () => { reading = !reading; ShowContent(); }));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(Entry("Move to Trash", () => { store.Remove(page.Id); open = null; Reload(); }));
+        var button = Icon("", "More", () => { });
+        button.Flyout = menu;
+        return button;
+    }
 
-        Tool(page.Pinned == true ? "Unpin" : "Pin", () => { store.Update(page.Id, i => i.Pinned = i.Pinned != true); Reload(); });
-        Tool("Add picture…", AddPicture);
-        Tool("Add table", () => Append("| Item | Notes |\n| --- | --- |\n|  |  |"));
-        Tool(reading ? "Edit" : "View", () => { reading = !reading; Reload(); });
-        Tool("Delete", () => { store.Remove(page.Id); current = null; Reload(); });
-        main.Children.Add(bar);
+    static void Copy(string text)
+    {
+        var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        data.SetText(text);
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+    }
 
-        FrameworkElement body;
-        if (reading) body = new ScrollViewer { Content = Rendered(page.Text) };
+    void ShowContent()
+    {
+        content.Children.Clear();
+        content.RowDefinitions.Clear();
+        Rows(content, GridLength.Auto, Star, GridLength.Auto);
+        Put(content, (FrameworkElement)TopBar(), 0);
+        var searching = search.Text.Trim().Length > 0;
+        if (!searching && Page is { } page) { Put(content, Document(page), 1); return; }
+
+        var body = new StackPanel { MaxWidth = 820, Padding = new Thickness(22, 0, 22, 20) };
+        var head = new Grid { Margin = new Thickness(10, 22, 10, 8) };
+        var title = searching ? "Results" : Heading;
+        head.Children.Add(Doodle.Text(title, 26, bold: true));
+        Button? action = !searching && view == PocketView.All ? Doodle.Pill("New page", () => NewPage(), filled: true)
+            : !searching && view == PocketView.Trash && store.Trash.Count > 0 ? Doodle.Pill("Empty Trash", EmptyTrash) : null;
+        if (action is not null)
+        {
+            action.HorizontalAlignment = HorizontalAlignment.Right;
+            head.Children.Add(action);
+        }
+        body.Children.Add(head);
+
+        if (!searching && view == PocketView.Tasks) TaskRows(body);
         else
         {
-            editor.Text = page.Text;
-            body = editor.View;
+            var items = searching ? store.Search(search.Text) : PocketViews.Items(store, view, argument, DateTimeOffset.Now);
+            if (items.Count == 0) body.Children.Add(Empty(searching ? "Nothing matches." : view == PocketView.Trash ? "Deleted pages wait here." : "Nothing here yet."));
+            foreach (var (name, group) in PocketViews.Groups(items, DateTimeOffset.Now))
+            {
+                var label = Doodle.Text(name, 11, soft: true, bold: true);
+                label.Margin = new Thickness(10, 14, 10, 4);
+                body.Children.Add(label);
+                foreach (var item in group.Take(200)) body.Children.Add(Line(item));
+            }
         }
-        Grid.SetRow(body, 1);
-        main.Children.Add(body);
+        Put(content, new ScrollViewer { Content = body }, 1);
+        if (!searching && view is PocketView.Tasks or PocketView.Trash) return;
+        Put(content, Composer(), 2);
+    }
+
+    static TextBlock Empty(string words)
+    {
+        var text = Doodle.Text(words, 13, soft: true);
+        text.Margin = new Thickness(10);
+        return text;
+    }
+
+    /// One line to add anything; the phrasing decides what it becomes.
+    FrameworkElement Composer()
+    {
+        if (add.Parent is Panel old) old.Children.Remove(add);
+        var line = new Grid { ColumnSpacing = 8, Padding = new Thickness(8, 3, 12, 3) };
+        Columns(line, GridLength.Auto, Star, GridLength.Auto);
+        line.Children.Add(Icon("", "Add a file", ChooseFile));
+        Grid.SetColumn(add, 1);
+        line.Children.Add(Doodle.Bare(add));
+        var hint = Doodle.Text("↩", 12, soft: true);
+        Grid.SetColumn(hint, 2);
+        line.Children.Add(hint);
+        var box = Doodle.Box(line, 10);
+        box.MaxWidth = 776;
+        box.Margin = new Thickness(22, 12, 22, 12);
+        box.HorizontalAlignment = HorizontalAlignment.Stretch;
+        return box;
+    }
+
+    void Add()
+    {
+        if (add.Text.Trim().Length == 0) return;
+        var c = CaptureParser.Parse(add.Text.Trim());
+        Item? item = c.Kind switch
+        {
+            CaptureKind.Note => new Item(Kind.Note, c.Text),
+            CaptureKind.Link => new Item(Kind.Link, c.Text),
+            CaptureKind.Memory => new Item(Kind.Memory, c.Text),
+            CaptureKind.Reminder => new Item(Kind.Reminder, c.Text, c.At),
+            _ => null,
+        };
+        if (item is null) { add.PlaceholderText = "Add a time, such as “at 5pm”."; add.Text = ""; return; }
+        if (view == PocketView.Folder) item.Folder = argument;
+        store.Add(item);
+        add.Text = "";
+        Reload();
+    }
+
+    async void ChooseFile()
+    {
+        var picker = new Windows.Storage.Pickers.FileOpenPicker();
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        if (await picker.PickSingleFileAsync() is not { } file) return;
+        store.Add(Item.ForFile(file.Path));
+        Reload();
+    }
+
+    UIElement Line(Item item)
+    {
+        var trash = view == PocketView.Trash && search.Text.Trim().Length == 0;
+        var line = new Grid { ColumnSpacing = 10, Height = 44, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(8), Background = Doodle.Clear };
+        Columns(line, GridLength.Auto, Star, GridLength.Auto, GridLength.Auto);
+        void Place(FrameworkElement e, int column) { Grid.SetColumn(e, column); line.Children.Add(e); }
+
+        if (item.Kind == Kind.Reminder && !trash)
+        {
+            Place(Icon(item.Done ? "" : "", item.Done ? "Mark not done" : "Mark done",
+                () => { store.Update(item.Id, i => i.Done = !i.Done); Reload(); }), 0);
+        }
+        else Place(new FontIcon { Glyph = Glyph(item.Kind), FontSize = 13, Foreground = Doodle.Soft, Width = 28 }, 0);
+
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var title = Doodle.Text(item.Kind == Kind.Note ? item.Title : item.Text.ReplaceLineEndings(" "), 13.5, bold: true);
+        if (item.Done) title.TextDecorations = Windows.UI.Text.TextDecorations.Strikethrough;
+        words.Children.Add(title);
+        if (item.Kind == Kind.Note && item.Body.Trim().Length > 0) words.Children.Add(Doodle.Text(Wiki.Preview(item.Body), 11.5, soft: true));
+        Place(words, 1);
+        if (item.Folder is { } folder)
+            Place(new Border
+            {
+                Child = Doodle.Text(folder, 11, soft: true), BorderBrush = Doodle.Line, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(9), Padding = new Thickness(7, 1, 7, 2), VerticalAlignment = VerticalAlignment.Center,
+            }, 2);
+
+        var date = Doodle.Text((item.Due ?? item.Created).LocalDateTime.ToString(item.Due is null ? "d MMM" : "d MMM, t"), 11.5, soft: true);
+        // The date gives way to copy and delete while the pointer is on the row.
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
+        if (trash) tools.Children.Add(Doodle.Pill("Put back", () => { store.Restore(item.Id); Reload(); }));
+        else
+        {
+            tools.Children.Add(Icon("", "Copy", () => Copy(item.Text)));
+            tools.Children.Add(Icon("", "Delete", () => { store.Remove(item.Id); Reload(); }));
+        }
+        var end = new Grid { MinWidth = 90 };
+        date.HorizontalAlignment = tools.HorizontalAlignment = HorizontalAlignment.Right;
+        end.Children.Add(date);
+        end.Children.Add(tools);
+        Place(end, 3);
+
+        line.PointerEntered += (_, _) => { line.Background = Doodle.Wash(0.05); tools.Visibility = Visibility.Visible; date.Visibility = Visibility.Collapsed; };
+        line.PointerExited += (_, _) => { line.Background = Doodle.Clear; tools.Visibility = Visibility.Collapsed; date.Visibility = Visibility.Visible; };
+        words.Tapped += (_, _) => { if (!trash) Select(item.Id); };
+        return line;
+    }
+
+    void TaskRows(StackPanel body)
+    {
+        var tasks = Tasks.Open(store.Items).Take(100).ToList();
+        if (tasks.Count == 0) body.Children.Add(Empty("No open tasks. Type [] at the start of a line in any page."));
+        foreach (var task in tasks)
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(10, 4, 10, 4) };
+            line.Children.Add(Icon("", "Mark done", () =>
+            {
+                store.Update(task.NoteId, i => i.Text = i.Text[..task.Location] + Lists.Done + i.Text[(task.Location + Lists.Open.Length)..]);
+                Reload();
+            }));
+            var words = new StackPanel();
+            words.Children.Add(Doodle.Text(task.Text, 13.5));
+            var detail = string.Join(" · ", new[] { task.Page, task.At?.LocalDateTime.ToString("d MMM, t") ?? "" }.Where(s => s.Length > 0));
+            if (detail.Length > 0) words.Children.Add(Doodle.Text(detail, 11.5, soft: true));
+            words.Tapped += (_, _) => Select(task.NoteId);
+            line.Children.Add(words);
+            body.Children.Add(line);
+        }
+    }
+
+    async void EmptyTrash()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root.XamlRoot, Title = $"Permanently delete {store.Trash.Count} pages?", Content = "This cannot be undone.",
+            PrimaryButtonText = "Delete", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        store.EmptyTrash();
+        Reload();
+    }
+
+    FrameworkElement Document(Item item)
+    {
+        var page = new Grid { Padding = new Thickness(40, 22, 40, 22), MaxWidth = 800, RowSpacing = 10 };
+        Rows(page, Star, GridLength.Auto);
+        if (item.Kind == Kind.Note)
+        {
+            FrameworkElement body;
+            if (reading) body = new ScrollViewer { Content = Rendered(item.Text) };
+            else
+            {
+                if (editor.View.Parent is Panel old) old.Children.Remove(editor.View);
+                editor.Text = item.Text;
+                body = editor.View;
+            }
+            Put(page, body, 0);
+            var links = Wiki.Backlinks(item, store.Items);
+            if (links.Count > 0)
+            {
+                var from = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                from.Children.Add(Doodle.Text("Linked from", 11, soft: true, bold: true));
+                foreach (var link in links.Take(6)) from.Children.Add(Doodle.Pill(link.Title, () => Select(link.Id)));
+                Put(page, from, 1);
+            }
+            return page;
+        }
+
+        var panel = new StackPanel { Spacing = 10 };
+        var title = Doodle.Text(item.Text, 26, bold: true);
+        title.TextWrapping = TextWrapping.Wrap;
+        title.IsTextSelectionEnabled = true;
+        panel.Children.Add(title);
+        panel.Children.Add(Doodle.Text($"{item.Kind} · {item.Created.LocalDateTime:g}", 12, soft: true));
+        if (item.Path is { } path) panel.Children.Add(Doodle.Text(path, 12));
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        if (item.Kind == Kind.Reminder)
+            buttons.Children.Add(Doodle.Pill(item.Done ? "Mark not done" : "Mark done", () => { store.Update(item.Id, i => i.Done = !i.Done); Reload(); }, filled: true));
+        if (item.Kind is Kind.Link or Kind.File) buttons.Children.Add(Doodle.Pill("Open", () => Launch(item), filled: true));
+        buttons.Children.Add(Doodle.Pill("Copy", () => Copy(item.Text)));
+        buttons.Children.Add(Doodle.Pill("Delete", () => { store.Remove(item.Id); open = null; Reload(); }));
+        panel.Children.Add(buttons);
+        Put(page, panel, 0);
+        return page;
+    }
+
+    static async void Launch(Item item)
+    {
+        try
+        {
+            if (item.Kind == Kind.Link && Uri.TryCreate(item.Text.Trim(), UriKind.Absolute, out var url) && url.Scheme is "http" or "https")
+                await Windows.System.Launcher.LaunchUriAsync(url);
+            else if (item.Path is { } path)
+                await Windows.System.Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(path));
+        }
+        catch (Exception e) { System.Diagnostics.Debug.WriteLine(e); } // moved or deleted
     }
 
     void Append(string block)
@@ -296,7 +566,11 @@ sealed class NotesWindow : Window
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         if (await picker.PickSingleFileAsync() is not { } file) return;
         // A copy goes beside the pages, as on the Mac.
-        if (vault.Attach(await File.ReadAllBytesAsync(file.Path), file.Name) is { } name) Append($"![[{name}]]");
+        if (vault.Attach(await File.ReadAllBytesAsync(file.Path), file.Name) is { } name)
+        {
+            reading = true;
+            Append($"![[{name}]]");
+        }
     }
 
     /// The page with its tables and pictures drawn.
@@ -315,8 +589,11 @@ sealed class NotesWindow : Window
                     table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                     for (var c = 0; c < columns; c++)
                     {
-                        var words = Words(c < rows[r].Count ? rows[r][c] : "", 13, bold: r == 0);
-                        var cell = new Border { Child = words, MinWidth = 120, Padding = new Thickness(8, 4, 8, 4), BorderBrush = Doodle.Soft, BorderThickness = new Thickness(0.5) };
+                        var cell = new Border
+                        {
+                            Child = Doodle.Text(c < rows[r].Count ? rows[r][c] : "", 13, bold: r == 0), MinWidth = 120,
+                            Padding = new Thickness(8, 4, 8, 4), BorderBrush = Doodle.Soft, BorderThickness = new Thickness(0.5),
+                        };
                         Grid.SetRow(cell, r);
                         Grid.SetColumn(cell, c);
                         table.Children.Add(cell);
@@ -328,7 +605,7 @@ sealed class NotesWindow : Window
                 panel.Children.Add(new Image { Source = new BitmapImage(new Uri(path)), MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left });
             else
             {
-                var words = Words(block.Kind == BlockKind.Text ? block.Value : $"[{block.Value}]", 14);
+                var words = Doodle.Text(block.Kind == BlockKind.Text ? block.Value : $"[{block.Value}]", 14);
                 words.TextWrapping = TextWrapping.Wrap;
                 words.IsTextSelectionEnabled = true;
                 panel.Children.Add(words);
@@ -340,6 +617,8 @@ sealed class NotesWindow : Window
     void Keep(string text)
     {
         if (Page is not { } page || text == page.Text) return;
+        var title = page.Title;
         store.Update(page.Id, i => i.Text = text);
+        if (page.Title != title) Sidebar();
     }
 }

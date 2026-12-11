@@ -749,18 +749,20 @@ Test("update versions", () =>
     True(!Update.Newer("nightly", new Version(0, 1, 0)));
 });
 
-Test("pocket views", () =>
+Test("workspace screens and date groups", () =>
 {
     var store = new Store(Temp());
-    var now = DateTimeOffset.Now;
-    store.Add(new Item(Kind.Note, "page") { Folder = "Home" });
+    var now = new DateTimeOffset(DateTime.Today.AddHours(12));
+    store.Add(new Item(Kind.Note, "page #plan") { Folder = "Home" });
     store.Add(new Item(Kind.Reminder, "later", now.AddDays(3)));
-    store.Add(new Item(Kind.Reminder, "now", now));
-    store.Add(new Item(Kind.Note, "pinned") { Pinned = true });
-    Equal("now", PocketViews.Items(store, PocketView.Today, "", "", now).Single().Text);
-    Equal("pinned", PocketViews.Items(store, PocketView.Notes, "", "", now)[0].Text);
-    Equal(1, PocketViews.Items(store, PocketView.Folder, "Home", "", now).Count);
-    Equal(1, PocketViews.Items(store, PocketView.Home, "", "lat", now).Count);
+    store.Add(new Item(Kind.Reminder, "late", now.AddDays(-2)));
+    store.Add(new Item(Kind.Note, "old") { Created = now.AddDays(-30) });
+    Equal("late", PocketViews.Items(store, PocketView.Today, "", now).Single().Text);
+    Equal(2, PocketViews.Items(store, PocketView.All, "", now).Count);
+    Equal(2, PocketViews.Items(store, PocketView.Kind, "Reminder", now).Count);
+    Equal(1, PocketViews.Items(store, PocketView.Folder, "Home", now).Count);
+    Equal("#plan", PocketViews.Tags(store).Single());
+    Equal("Earlier", PocketViews.Groups(store.Items, now)[^1].Name);
 });
 
 Test("tidy, split screen and Claude limits", () =>

@@ -554,7 +554,8 @@ public partial class App : Application
     {
         if (notes is null)
         {
-            notes = new NotesWindow(store, vault);
+            notes = new NotesWindow(store, vault, new PocketActions(ShowAmbient, ShowSettings, ShowWisp,
+                index => { settings.Theme = Doodle.Theme = index; settings.Save(); }, Path.GetDirectoryName(vault.Attachments)!));
             notes.Closed += (_, _) => { notes = null; store.PruneEmptyNotes(); Sync(); };
         }
         if (fresh) notes.NewPage();
