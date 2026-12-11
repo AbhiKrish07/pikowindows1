@@ -40,6 +40,14 @@ sealed class NoteEditor
             Tool("`", "Code", () => Wrap("`"));
             View.Children.Add(tools);
         }
+        // The page sits on the theme's paper, without a field's frame.
+        box.BorderThickness = new Thickness(0);
+        foreach (var state in new[] { "", "PointerOver", "Focused" })
+        {
+            box.Resources["TextControlBackground" + state] = Doodle.Clear;
+            box.Resources["TextControlPlaceholderForeground" + state] = Doodle.Soft;
+        }
+        box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
         Grid.SetRow(box, 1);
         View.Children.Add(box);
 
@@ -63,6 +71,9 @@ sealed class NoteEditor
     }
 
     public bool Enabled { set => box.IsEnabled = value; }
+    public void Bullet() { Prefix("• "); Focus(); }
+    public void ToDo() { Prefix(Lists.Open); Focus(); }
+    public void Heading() { Prefix("## "); Focus(); }
     public void Focus() => box.Focus(FocusState.Programmatic);
 
     public string Text
@@ -94,7 +105,7 @@ sealed class NoteEditor
         all.Size = 11;
         all.Bold = all.Italic = FormatEffect.Off;
         all.Strikethrough = FormatEffect.Off;
-        all.Name = "Segoe UI";
+        all.Name = Doodle.Theme == 0 ? "Segoe Print" : "Segoe UI";
         all.ForegroundColor = ink;
         foreach (var mark in Markup.Find(text))
         {
@@ -179,48 +190,124 @@ sealed class NoteEditor
     }
 }
 
-/// A small page that stays on top of your work.
+/// A small page that stays on top of your work. Port of StickyNote.swift.
 sealed class StickyWindow : Window
 {
     readonly Store store;
+    readonly Action<Guid?> expand;
+    readonly Grid root = new() { Padding = new Thickness(14), RowSpacing = 8 };
     readonly NoteEditor editor = new(toolbar: false);
-    readonly ComboBox pages = new() { MinWidth = 180 };
+    readonly Button pages, folder, pin;
+    readonly TextBlock edited;
     Guid? current;
-    bool filling;
 
     public StickyWindow(Store store, Action<Guid?> expand)
     {
         this.store = store;
+        this.expand = expand;
         Title = "Piko sticky note";
-        var fresh = new Button { Content = "New" };
-        fresh.Click += (_, _) => NewPage();
-        var open = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 } };
-        ToolTipService.SetToolTip(open, "Open in the pocket");
-        open.Click += (_, _) => { expand(current); Close(); };
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        ExtendsContentIntoTitleBar = true;
+        root.Background = Doodle.Theme == 0 ? Doodle.Panel : Doodle.Background;
+        root.RequestedTheme = Doodle.Mode;
+        foreach (var height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+            root.RowDefinitions.Add(new RowDefinition { Height = height });
+
+        pages = Doodle.Pill("Pick a page", null);
+        var pageMenu = new MenuFlyout();
+        pageMenu.Opening += (_, _) =>
+        {
+            pageMenu.Items.Clear();
+            foreach (var note in store.Items.Where(i => i.Kind == Kind.Note).Take(30)) pageMenu.Items.Add(Entry(note.Title, () => { current = note.Id; Reload(); }));
+            pageMenu.Items.Add(new MenuFlyoutSeparator());
+            pageMenu.Items.Add(Entry("New page", NewPage));
+        };
+        pages.Flyout = pageMenu;
+        pages.MaxWidth = 220;
+
+        folder = Doodle.Pill("No folder", null);
+        var folderMenu = new MenuFlyout();
+        folderMenu.Opening += (_, _) =>
+        {
+            folderMenu.Items.Clear();
+            folderMenu.Items.Add(Entry("No folder", () => Change(i => i.Folder = null)));
+            foreach (var name in store.Folders) folderMenu.Items.Add(Entry(name, () => Change(i => i.Folder = name)));
+        };
+        folder.Flyout = folderMenu;
+
+        var top = new Grid { Margin = new Thickness(0, 26, 0, 0) };
         top.Children.Add(pages);
-        top.Children.Add(fresh);
+        var open = Icon("\uE740", "Open in the pocket", () => { expand(current); Close(); });
+        open.HorizontalAlignment = HorizontalAlignment.Right;
         top.Children.Add(open);
-        var root = new Grid { Padding = new Thickness(10), RowSpacing = 8, Background = Doodle.Background, RequestedTheme = Doodle.Mode };
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.Children.Add(top);
-        Grid.SetRow(editor.View, 1);
-        root.Children.Add(editor.View);
+        Put(top, 0);
+
+        var second = new Grid();
+        second.Children.Add(folder);
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        pin = Icon("\uE718", "Pin", () => Change(i => i.Pinned = i.Pinned == true ? null : true));
+        tools.Children.Add(pin);
+        tools.Children.Add(Icon("\uE8C8", "Copy", () =>
+        {
+            var data = new DataPackage();
+            data.SetText(editor.Text);
+            Clipboard.SetContent(data);
+        }));
+        tools.Children.Add(Icon("\uE74D", "Move to Trash", () =>
+        {
+            if (current is { } id) store.Remove(id);
+            current = store.Items.FirstOrDefault(i => i.Kind == Kind.Note)?.Id;
+            Reload();
+        }));
+        second.Children.Add(tools);
+        Put(second, 1);
+
+        edited = Doodle.Text("", 11, soft: true);
+        Put(edited, 2);
+        Put(editor.View, 3);
+
+        var bottom = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20 };
+        foreach (var (label, run) in new (string, Action)[] { ("• Bullet", editor.Bullet), ("☐ To-do", editor.ToDo), ("Heading", editor.Heading) })
+        {
+            var button = Doodle.Plain(new Button { Content = label, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Padding = new Thickness(8, 4, 8, 4) });
+            button.Click += (_, _) => run();
+            bottom.Children.Add(button);
+        }
+        Put(bottom, 4);
+
         Content = root;
         ((Microsoft.UI.Windowing.OverlappedPresenter)AppWindow.Presenter).IsAlwaysOnTop = true;
-        this.Size(340, 380);
-
-        pages.SelectionChanged += (_, _) =>
-        {
-            if (filling || pages.SelectedIndex < 0) return;
-            current = (Guid)((ComboBoxItem)pages.SelectedItem).Tag;
-            Reload();
-        };
+        this.Size(380, 440);
         editor.Changed += text => { if (current is { } id) store.Update(id, i => i.Text = text); };
         current = store.Items.FirstOrDefault(i => i.Kind == Kind.Note)?.Id;
         if (current is null) NewPage();
         else Reload();
+    }
+
+    void Put(FrameworkElement part, int row)
+    {
+        Grid.SetRow(part, row);
+        root.Children.Add(part);
+    }
+
+    static MenuFlyoutItem Entry(string text, Action run)
+    {
+        var item = new MenuFlyoutItem { Text = text };
+        item.Click += (_, _) => run();
+        return item;
+    }
+
+    static Button Icon(string glyph, string tip, Action run)
+    {
+        var button = Doodle.Plain(new Button { Content = new FontIcon { Glyph = glyph, FontSize = 13 }, Width = 30, Height = 28, Padding = new Thickness(0) });
+        ToolTipService.SetToolTip(button, tip);
+        button.Click += (_, _) => run();
+        return button;
+    }
+
+    void Change(Action<Item> change)
+    {
+        if (current is { } id) store.Update(id, change);
+        Reload();
     }
 
     void NewPage()
@@ -232,18 +319,21 @@ sealed class StickyWindow : Window
         editor.Focus();
     }
 
+    /// Opens a page, adding the captured words to its end.
+    public void Show(Guid id, string adding)
+    {
+        current = id;
+        if (adding.Trim().Length > 0) store.Update(id, i => i.Text = i.Text.TrimEnd('\n') + "\n" + adding.Trim());
+        Reload();
+    }
+
     public void Reload()
     {
-        filling = true;
-        pages.Items.Clear();
-        foreach (var note in store.Items.Where(i => i.Kind == Kind.Note))
-        {
-            var item = new ComboBoxItem { Content = note.Title, Tag = note.Id };
-            pages.Items.Add(item);
-            if (note.Id == current) pages.SelectedItem = item;
-        }
-        filling = false;
         var page = store.Items.FirstOrDefault(i => i.Id == current);
+        pages.Content = page?.Title ?? "Pick a page";
+        folder.Content = page?.Folder ?? "No folder";
+        pin.Content = new FontIcon { Glyph = page?.Pinned == true ? "\uE841" : "\uE718", FontSize = 13 };
+        edited.Text = page is null ? "" : $"Edited as you type · {page.Created.LocalDateTime:g}";
         editor.Enabled = page is not null;
         editor.Text = page?.Text ?? "";
     }

@@ -377,7 +377,8 @@ public partial class App : Application
     {
         if (capture is null)
         {
-            capture = new CaptureWindow(store);
+            capture = new CaptureWindow(store, async words => { ShowWisp(); await wisp!.Say(words); },
+                (page, words) => { ShowSticky(); sticky!.Show(page, words); });
             capture.Closed += (_, _) => capture = null;
         }
         capture.Show();
@@ -459,6 +460,9 @@ public partial class App : Application
             await Hold("pocket");
             notes!.Select(store.Items.First(i => i.Kind == Kind.Note && i.Text.StartsWith("Lantern")).Id);
             await Hold("pocket-page");
+            ShowCapture();
+            await Hold("capture");
+            capture!.Close();
             beside = new CursorWisp();
             beside.Say("Your next thing is badminton practice at 3:04 PM.");
             await Hold("wisp-beside");

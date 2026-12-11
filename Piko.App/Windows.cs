@@ -113,25 +113,68 @@ static class WindowSizing
     }
 }
 
+/// The quick capture card. Port of CaptureView: type and press Enter, or send it to a recent page.
 sealed class CaptureWindow : Window
 {
     readonly Store store;
-    readonly TextBox input = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 150, PlaceholderText = "A note, a link, \"remember …\" or \"remind me …\"" };
-    readonly TextBlock hint = new() { Foreground = Doodle.Soft, TextWrapping = TextWrapping.Wrap };
+    readonly Action<string> ask;
+    readonly Action<Guid, string> addTo;
+    readonly List<Item> pages;
+    readonly TextBox input = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 16, Height = 52, PlaceholderText = "Save a note, “remember …” or “remind me …”" };
+    readonly TextBlock kind = Doodle.Text("Note", 12, bold: true), peek = Doodle.Text("", 11, soft: true);
+    readonly StackPanel choices = new() { Spacing = 1 };
+    int target;
 
-    public CaptureWindow(Store store)
+    public CaptureWindow(Store store, Action<string> ask, Action<Guid, string> addTo)
     {
         this.store = store;
+        this.ask = ask;
+        this.addTo = addTo;
+        pages = store.Items.Where(i => i.Kind == Kind.Note && !i.IsBlank).Take(3).ToList();
         Title = "Piko capture";
-        var panel = new StackPanel { Padding = new Thickness(16), Spacing = 10, Background = Doodle.Background, RequestedTheme = Doodle.Mode };
-        panel.Children.Add(input);
-        panel.Children.Add(hint);
-        Content = panel;
-        this.Size(480, 290);
-        input.TextChanged += (_, _) => hint.Text = Describe(CaptureParser.Parse(Typed));
+
+        var panel = new StackPanel { Spacing = 6 };
+        var wisp = Doodle.Plain(new Button { Content = "Ask Wisp  Ctrl+↩", FontSize = 11, Padding = new Thickness(6, 1, 6, 1), HorizontalAlignment = HorizontalAlignment.Right });
+        wisp.Click += (_, _) => AskWisp();
+        panel.Children.Add(wisp);
+        panel.Children.Add(Doodle.Bare(input));
+
+        var line = new Grid { ColumnSpacing = 8 };
+        foreach (var width in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        line.Children.Add(new Border { Child = kind, Background = Doodle.Wash(0.14), CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 1, 8, 2) });
+        var hint = Doodle.Text("↩ save · ↑↓ or click a page · esc", 11, soft: true);
+        hint.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumn(hint, 1);
+        line.Children.Add(hint);
+        var close = Doodle.Plain(new Button { Content = new FontIcon { Glyph = "\uE8BB", FontSize = 9 }, Width = 22, Height = 22, Padding = new Thickness(0), CornerRadius = new CornerRadius(11) }, Doodle.Wash(0.08));
+        close.Click += (_, _) => Close();
+        Grid.SetColumn(close, 2);
+        line.Children.Add(close);
+        panel.Children.Add(line);
+        peek.Visibility = Visibility.Collapsed;
+        panel.Children.Add(peek);
+        panel.Children.Add(choices);
+
+        // A sticker in Doodle: ink line inside a white edge. A soft card in the studio themes.
+        var card = new Border
+        {
+            Child = panel, Background = Doodle.Theme == 0 ? Doodle.Panel : Doodle.Background, Padding = new Thickness(14, 8, 14, 10),
+            BorderBrush = Doodle.Line, BorderThickness = new Thickness(Doodle.Theme == 0 ? 2 : 1), CornerRadius = new CornerRadius(10),
+        };
+        var edge = new Border { Child = card, Padding = new Thickness(Doodle.Theme == 0 ? 4 : 0), Background = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)), RequestedTheme = Doodle.Mode };
+        Content = edge;
+
+        var presenter = (Microsoft.UI.Windowing.OverlappedPresenter)AppWindow.Presenter;
+        presenter.SetBorderAndTitleBar(true, false);
+        presenter.IsAlwaysOnTop = true;
+        presenter.IsResizable = false;
+        this.Size(520, 180 + 26 * (pages.Count + 1));
+
+        input.TextChanged += (_, _) => kind.Text = Describe(CaptureParser.Parse(Typed));
         input.PreviewKeyDown += OnKey;
         input.Loaded += (_, _) => input.Focus(FocusState.Programmatic);
-        hint.Text = Describe(new Capture(CaptureKind.Empty));
+        Choices();
     }
 
     // WinUI text boxes use a lone CR between lines.
@@ -139,21 +182,72 @@ sealed class CaptureWindow : Window
 
     static string Describe(Capture c) => c.Kind switch
     {
-        CaptureKind.Empty => "Enter saves, Shift+Enter adds a line, Esc closes.",
-        CaptureKind.Note => "Saves a note.",
-        CaptureKind.Link => "Saves a link.",
-        CaptureKind.Memory => "Remembers this.",
-        CaptureKind.Reminder => $"Reminds you {c.At!.Value.LocalDateTime:ddd d MMM, HH:mm}.",
-        _ => "Add a time, such as \"in 10 min\" or \"at 5pm\".",
+        CaptureKind.Link => "Link",
+        CaptureKind.Memory => "Memory",
+        CaptureKind.Reminder => $"Reminder · {c.At!.Value.LocalDateTime:d MMM, t}",
+        CaptureKind.Empty or CaptureKind.Note => "Note",
+        _ => "Reminder · add a time, like “in 10 min”",
     };
+
+    void Choices()
+    {
+        choices.Children.Clear();
+        for (var i = 0; i <= pages.Count; i++)
+        {
+            var n = i;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            row.Children.Add(new FontIcon { Glyph = n == 0 ? "\uE70F" : "\uE7C3", FontSize = 12 });
+            row.Children.Add(Doodle.Text(n == 0 ? "New" : $"Add to “{pages[n - 1].Title}”", 12));
+            var button = Doodle.Plain(new Button
+            {
+                Content = row, Height = 25, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6),
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+            }, target == n ? Doodle.Wash(0.14) : null);
+            button.Click += (_, _) =>
+            {
+                target = n;
+                if (n > 0) Submit();
+                else Choices();
+            };
+            choices.Children.Add(button);
+        }
+        peek.Visibility = target > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (target > 0)
+        {
+            var body = pages[target - 1].Body;
+            peek.Text = body.Length == 0 ? "This page is empty so far." : (body.Length > 140 ? body[^140..] : body).ReplaceLineEndings(" ");
+        }
+    }
+
+    void AskWisp()
+    {
+        var words = Typed.Trim();
+        if (words.Length == 0) return;
+        Close();
+        ask(words);
+    }
+
+    void Submit()
+    {
+        if (target > 0)
+        {
+            var (page, words) = (pages[target - 1].Id, Typed);
+            Close();
+            addTo(page, words);
+        }
+        else if (Save(Typed)) Close();
+    }
 
     void OnKey(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key == VirtualKey.Escape) { e.Handled = true; Close(); }
-        else if (e.Key == VirtualKey.Enter && !Keys.Down(VirtualKey.Shift))
+        else if (e.Key == VirtualKey.Enter && Keys.Down(VirtualKey.Control)) { e.Handled = true; AskWisp(); }
+        else if (e.Key == VirtualKey.Enter && !Keys.Down(VirtualKey.Shift)) { e.Handled = true; Submit(); }
+        else if (e.Key is VirtualKey.Up or VirtualKey.Down or VirtualKey.Tab && pages.Count > 0 && !Typed.Contains('\n'))
         {
             e.Handled = true;
-            if (Save(Typed)) Close();
+            target = (target + (e.Key == VirtualKey.Up ? -1 : 1) + pages.Count + 1) % (pages.Count + 1);
+            Choices();
         }
     }
 
@@ -170,7 +264,7 @@ sealed class CaptureWindow : Window
         };
         if (item is null) return false;
         store.Add(item);
-        if (store.LastError is { } error) { hint.Text = error; return false; }
+        if (store.LastError is { } error) { kind.Text = error; return false; }
         return true;
     }
 }

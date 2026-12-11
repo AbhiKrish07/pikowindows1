@@ -245,6 +245,13 @@ sealed class WispWindow : Window, IConfirm
     bool Ready => Chosen == Provider.Local || Secrets.Read(Chosen.Secret) is not null;
     public bool Free => running is null && Ready;
 
+    /// Words sent from the capture card.
+    public async Task Say(string words)
+    {
+        if (running is not null || !Ready) { input.Text = words; Describe(); return; }
+        await Send(words, $"You: {words}", own: true);
+    }
+
     public async Task RunRoutine(Routine routine) => await Send(routine.Prompt, $"Routine: {routine.Name}", own: false);
 
     async Task Send(string said, string shown, bool own)
