@@ -358,16 +358,17 @@ public partial class App : Application
         if (island is not null) island.Follow = settings.FollowScreen;
         if (settings.ShowIsland) island?.AppWindow.Show(false);
         else island?.AppWindow.Hide();
-        if (settings.ShowPet && pet is null)
+        if (settings.ShowPet && !settings.Lite && pet is null)
             pet = new PetWindow(DispatcherQueue.GetForCurrentThread(), data, () => ShowNotes(false), () => shell!.ShowMenu(), paths =>
             {
                 foreach (var path in paths) store.Add(Item.ForFile(path));
                 island?.Refresh();
             });
+        if (pet is not null) pet.Beside = settings.WispBeside;
         if (pet is not null)
             pet.Singing = () => ambientSettings.SingAlong && media.Playing && media.Lyrics.State == LyricsState.Synced && media.Lyrics.Song.Line(media.Elapsed + ambientSettings.LyricOffset) is { } line
                 ? media.Lyrics.Song.Lines[line].Text : null;
-        if (!settings.ShowPet)
+        if (!settings.ShowPet || settings.Lite)
         {
             pet?.Dispose();
             pet = null;
@@ -378,8 +379,8 @@ public partial class App : Application
             soundsFor = settings.Sounds;
             sounds = soundsFor == 0 ? null : new Sounds((SoundPack)soundsFor);
         }
-        if (ambientSettings.DesktopLyrics && desktop is null) desktop = new DesktopLyrics(DispatcherQueue.GetForCurrentThread(), media, ambientSettings);
-        else if (!ambientSettings.DesktopLyrics)
+        if (ambientSettings.DesktopLyrics && !settings.Lite && desktop is null) desktop = new DesktopLyrics(DispatcherQueue.GetForCurrentThread(), media, ambientSettings);
+        else if (!ambientSettings.DesktopLyrics || settings.Lite)
         {
             desktop?.Dispose();
             desktop = null;
@@ -576,16 +577,16 @@ public partial class App : Application
         if (settings.TalkOnCtrlAlt && talkKeys is null)
             talkKeys = new TalkKeys(queue, async () => { MakeWisp(); await wisp!.Talk(Beside, () => TalkKeys.Both); });
         else if (!settings.TalkOnCtrlAlt) { talkKeys?.Dispose(); talkKeys = null; }
-        if (settings.HandsFree && handsFree is null)
+        if (settings.HandsFree && !settings.Lite && handsFree is null)
             handsFree = new HandsFree(queue, said => Beside.Say(said, TimeSpan.FromSeconds(6)),
                 async command => { MakeWisp(); await wisp!.Answer(command, Beside, own: true); });
-        else if (!settings.HandsFree) { handsFree?.Dispose(); handsFree = null; }
+        else if (!settings.HandsFree || settings.Lite) { handsFree?.Dispose(); handsFree = null; }
     }
 
     /// Something copied that Wisp could help with: offered in the island, sent only if clicked.
     void Noticed(string text)
     {
-        if (!settings.OfferHelp || DateTime.UtcNow - offeredAt < TimeSpan.FromSeconds(90) || Offer.Classify(text) is not { } kind) return;
+        if (!settings.OfferHelp || settings.Lite || DateTime.UtcNow - offeredAt < TimeSpan.FromSeconds(90) || Offer.Classify(text) is not { } kind) return;
         offeredAt = DateTime.UtcNow;
         var body = text.Length > 6000 ? text[..6000] : text;
         island?.Offer(kind == "error" ? "That looks like an error. Click to explain." : "Long read. Click for a summary.", async () =>
@@ -621,6 +622,7 @@ public partial class App : Application
             wisp.Phrases = settings.Phrases;
             wisp.SavePhrases = settings.Save;
             wisp.Customize = Customize;
+            wisp.FollowUp = FollowUp;
             wisp.Background = (goal, _) => jobs.Start(goal, (job, progress) => wisp!.Research(goal, progress, job.Stop.Token));
         }
     }
@@ -667,6 +669,20 @@ public partial class App : Application
         downloads.EnableRaisingEvents = true;
     }
 
+    /// Adds to the latest coding job; it runs once that one has finished.
+    string FollowUp(string message)
+    {
+        if (jobs.All.FirstOrDefault() is not { } last || message.Length == 0) return "There is no agent job to add to.";
+        MakeWisp();
+        var folder = settings.AgentFolder;
+        return jobs.Start($"{message} (follow-up)", async (job, progress) =>
+        {
+            while (!last.Done) await Task.Delay(1000, job.Stop.Token);
+            var earlier = last.Result.Length > 1500 ? last.Result[^1500..] : last.Result;
+            return await wisp!.Orchestrate($"Earlier job: {last.Goal}\nIts result: {earlier}\nNow: {message}", folder, progress, job.Stop.Token);
+        });
+    }
+
     async void CheckForUpdates()
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
@@ -697,7 +713,9 @@ public partial class App : Application
             notes = new NotesWindow(store, vault, new PocketActions(ShowAmbient, ShowSettings, ShowWisp,
                 index => { settings.Theme = Doodle.Theme = index; settings.Save(); }, Path.GetDirectoryName(vault.Attachments)!,
                 () => routines.All().Select(r => ($"{r.Name} · {r.Hour:00}:{r.Minute:00}", r.Prompt)).ToList(),
-                () => new ActionLog(data).All().Select(a => ((a.Ok ? "" : "Failed: ") + a.What, $"{a.Time.LocalDateTime:g} · {a.Detail}")).ToList()));
+                () => new ActionLog(data).All().Select(a => ((a.Ok ? "" : "Failed: ") + a.What, $"{a.Time.LocalDateTime:g} · {a.Detail}")).ToList(),
+                words => { MakeWisp(); return wisp!.Reply(words); },
+                () => { MakeWisp(); return wisp!.Learn(); }));
             notes.Closed += (_, _) => { notes = null; store.PruneEmptyNotes(); Sync(); };
         }
         if (fresh) notes.NewPage();

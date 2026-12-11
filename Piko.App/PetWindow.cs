@@ -192,6 +192,39 @@ sealed class PetWindow : IDisposable
         bubble.Present();
     }
 
+    Layered? shadow;
+    DispatcherQueueTimer? trailing;
+
+    /// A little Wisp that stays beside the mouse. Clicks pass through it.
+    public bool Beside
+    {
+        set
+        {
+            if (value == (shadow is not null)) return;
+            if (!value) { trailing?.Stop(); shadow?.Dispose(); shadow = null; return; }
+            var size = (int)(44 * Layered.GetDpiForSystem() / 96f);
+            var small = shadow = new Layered("Static", true, 0, 0, size, size);
+            double x = 0, y = 0;
+            trailing = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            trailing.Interval = TimeSpan.FromMilliseconds(33);
+            trailing.Tick += (_, _) =>
+            {
+                if (!GetCursorPos(out var at)) return;
+                x += (at.X + 20 - x) * 0.25;
+                y += (at.Y + 20 - y) * 0.25;
+                small.At = new() { X = (int)x, Y = (int)y };
+                using (var s = small.Target.CreateDrawingSession())
+                {
+                    s.Clear(Draw.Black(0));
+                    var half = small.Target.Size.Width / 2;
+                    Wisp.Paint(s, half, half, half * 1.6, PetState.Idle, Environment.TickCount64 / 1000.0);
+                }
+                small.Present();
+            };
+            trailing.Start();
+        }
+    }
+
     public void Celebrate() => happyUntil = DateTime.UtcNow.AddSeconds(2);
 
     /// Twenty minutes with no keyboard or mouse and it dozes off.
@@ -267,6 +300,7 @@ sealed class PetWindow : IDisposable
     public void Dispose()
     {
         timer.Stop();
+        Beside = false;
         bubble?.Dispose();
         surface.Dispose();
         current = null;

@@ -112,8 +112,50 @@ sealed class Screen
     static void Send(params Input[] inputs) => SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
 
     /// A ring around something for three seconds. Clicks pass through it.
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Mouse at);
+    Layered? flyer;
+    DispatcherQueueTimer? flying;
+
+    /// A small light that leaves the pointer and arcs to what is being shown.
+    void Fly(int toX, int toY)
+    {
+        flying?.Stop();
+        flyer?.Dispose();
+        if (!GetCursorPos(out var from)) return;
+        const int size = 28;
+        var spot = flyer = new Layered("Static", true, from.X, from.Y, size, size);
+        using (var s = spot.Target.CreateDrawingSession())
+        {
+            s.Clear(Draw.Black(0));
+            var half = (float)spot.Target.Size.Width / 2;
+            s.FillCircle(half, half, half - 2, Draw.Rgb(0x52E5FF));
+            s.FillCircle(half, half, half / 2.5f, Draw.White(1));
+        }
+        spot.Present();
+        var began = DateTime.UtcNow;
+        flying = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        flying.Interval = TimeSpan.FromMilliseconds(16);
+        flying.Tick += (_, _) =>
+        {
+            var t = Math.Min(1, (DateTime.UtcNow - began).TotalSeconds / 0.7);
+            var eased = t * t * (3 - 2 * t);
+            spot.At = new()
+            {
+                X = (int)(from.X + (toX - from.X) * eased) - size / 2,
+                Y = (int)(from.Y + (toY - from.Y) * eased - Math.Sin(t * Math.PI) * 140) - size / 2,
+            };
+            spot.Present();
+            if (t < 1) return;
+            flying?.Stop();
+            spot.Dispose();
+            if (flyer == spot) flyer = null;
+        };
+        flying.Start();
+    }
+
     void Point(tagRECT r, string shape)
     {
+        Fly((r.left + r.right) / 2, (r.top + r.bottom) / 2);
         pointing?.Stop();
         ring?.Dispose();
         const int edge = 14;

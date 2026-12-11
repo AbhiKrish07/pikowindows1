@@ -111,7 +111,7 @@ static class Camera
 }
 
 /// The rest of what Wisp can do on the PC.
-sealed class Hands(IConfirm confirm, Store store, Func<ModelClient> model, Func<string> modelName, Func<string, string> customize, Action<string, string> background)
+sealed class Hands(IConfirm confirm, Store store, Func<ModelClient> model, Func<string> modelName, Func<string, string> customize, Action<string, string> background, Func<string, string> followUp, Func<IEnumerable<ActionEntry>> done)
 {
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint w);
@@ -218,6 +218,20 @@ sealed class Hands(IConfirm confirm, Store store, Func<ModelClient> model, Func<
         });
         yield return Make("customize_piko", "Change Piko itself. change: lyrics_on_desktop, lyrics_off_desktop, theme_doodle, theme_dark, theme_light, pill_on, pill_off, pet_on, pet_off, edge_light_on, edge_light_off.", ["change"], ["change"],
             (i, _) => Task.FromResult(Done(customize(V(i, "change")))));
+        yield return Make("follow_up_agent", "Pass a correction or addition to the coding agent job that is running or just finished ('also add tests'). message = what to tell it.", ["message"], ["message"],
+            (i, _) => Task.FromResult(Done(followUp(V(i, "message")))));
+        yield return Make("habits", "What the user asks for often, to suggest a routine or a learned phrase.", [], [], (_, _) =>
+        {
+            var often = Upkeep.Habits(done());
+            return Task.FromResult(Done(often.Count == 0 ? "Nothing has been repeated often yet." : string.Join('\n', often.Select(h => $"{h.What} ({h.Times} times)"))));
+        });
+        yield return Make("pc_upkeep", "Free disk space, memory, and the biggest files in Downloads. Only looks; use tidy or files to change anything.", [], [], (_, _) =>
+        {
+            var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
+            var big = Upkeep.Biggest(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"));
+            return Task.FromResult(Done($"Free space {drive.AvailableFreeSpace / 1_000_000_000} GB of {drive.TotalSize / 1_000_000_000} GB. Memory {Machine.MemoryUsed()}% used.\nBiggest in Downloads:\n"
+                + string.Join('\n', big.Select(f => $"{Path.GetFileName(f.Path)} · {f.Bytes / 1_000_000} MB"))));
+        });
         yield return Make("background_task", "Do a longer job in the background while the user keeps working (research in their notes and files, summarising, saving notes). goal = what to do.", ["goal"], ["goal"], (i, _) =>
         {
             background(V(i, "goal"), "");

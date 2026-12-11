@@ -28,6 +28,8 @@ sealed class AppSettings
     public bool Speaks { get; set; } = true;
     public bool DownloadNotices { get; set; } = true;
     public bool VolumeNotices { get; set; }
+    public bool WispBeside { get; set; }
+    public bool Lite { get; set; }
     public int IslandFont { get; set; }
     public int IslandSkin { get; set; }
     public double RestWidth { get; set; } = 1;
@@ -118,6 +120,8 @@ sealed class SettingsWindow : Window
         character.SelectedIndex = Math.Clamp(app.Persona, 0, Persona.All.Length - 1);
         character.SelectionChanged += (_, _) => { app.Persona = character.SelectedIndex; app.Save(); applied(); };
         panel.Children.Add(character);
+        Switch("A little Wisp stays beside the mouse", app.WispBeside, v => { app.WispBeside = v; app.Save(); applied(); });
+        Switch("Lite mode: no pet, desktop lyrics, listening or offers", app.Lite, v => { app.Lite = v; app.Save(); applied(); });
         Switch("Wisp answers out loud", app.Speaks, v => { app.Speaks = v; app.Save(); applied(); });
         Switch("Talk by holding Ctrl+Alt", app.TalkOnCtrlAlt, v => { app.TalkOnCtrlAlt = v; app.Save(); applied(); });
         Switch("Hands-free: say “Hey Wisp” (keeps the microphone listening)", app.HandsFree, v => { app.HandsFree = v; app.Save(); applied(); });

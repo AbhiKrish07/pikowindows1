@@ -877,6 +877,16 @@ Test("calendar feed", () =>
     Equal(9, events[2].Start.Day);
 });
 
+Test("habits and big files", () =>
+{
+    var log = new[] { "open_app: a", "open_app: a", "Open_app: a", "open_app: b" }.Select(w => new ActionEntry(DateTimeOffset.Now, w, "", true));
+    Equal(3, Upkeep.Habits(log).Single().Times);
+    var folder = Temp();
+    File.WriteAllText(Path.Combine(folder, "small"), "a");
+    File.WriteAllText(Path.Combine(folder, "large"), "abcdef");
+    Equal("large", Path.GetFileName(Upkeep.Biggest(folder)[0].Path));
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {

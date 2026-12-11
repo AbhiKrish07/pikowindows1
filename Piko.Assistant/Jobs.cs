@@ -172,15 +172,24 @@ public static class Coders
             return new("You said no, so nothing ran.", true);
 
         var results = new Dictionary<int, ToolResult>();
-        foreach (var step in steps.OrderBy(s => s.Id))
+        var waiting = steps.OrderBy(s => s.Id).ToList();
+        // Steps that don't wait on each other run side by side.
+        while (waiting.Count > 0)
         {
             stop.ThrowIfCancellationRequested();
-            if (step.Needs.Any(n => results.TryGetValue(n, out var r) && r.Failed)) { results[step.Id] = new("Skipped: an earlier step failed.", true); continue; }
-            var (coder, program) = found.First(c => c.Coder.Id == step.Agent);
-            var earlier = string.Join("\n\n", step.Needs.Where(results.ContainsKey).Select(n => $"Result of step {n}:\n{Tail(results[n].Text, 1500)}"));
-            progress($"Step {step.Id} of {steps.Count}: {coder.Name}…");
-            results[step.Id] = await Execute(program!, coder.Arguments, $"Job: {goal}\n{earlier}\nYour step:\n{step.Task}", folder,
-                line => progress($"{coder.Name}: {line}"), stop);
+            var ready = waiting.Where(s => !s.Needs.Any(n => waiting.Any(w => w.Id == n))).ToList();
+            if (ready.Count == 0) ready = [waiting[0]];
+            var ran = await Task.WhenAll(ready.Select(async step =>
+            {
+                if (step.Needs.Any(n => results.TryGetValue(n, out var r) && r.Failed)) return (step.Id, Result: new ToolResult("Skipped: an earlier step failed.", true));
+                var (coder, program) = found.First(c => c.Coder.Id == step.Agent);
+                var earlier = string.Join("\n\n", step.Needs.Where(results.ContainsKey).Select(n => $"Result of step {n}:\n{Tail(results[n].Text, 1500)}"));
+                progress($"Step {step.Id} of {steps.Count}: {coder.Name}…");
+                return (step.Id, Result: await Execute(program!, coder.Arguments, $"Job: {goal}\n{earlier}\nYour step:\n{step.Task}", folder,
+                    line => progress($"{coder.Name}: {line}"), stop));
+            }));
+            foreach (var (id, result) in ran) results[id] = result;
+            waiting.RemoveAll(ready.Contains);
         }
         var failed = results.Values.Any(r => r.Failed);
         var final = Tail(results[results.Keys.Max()].Text, 2500);

@@ -7,7 +7,7 @@ using Piko.Core;
 namespace Piko.App;
 
 /// What the workspace's header buttons do, given by the app.
-sealed record PocketActions(Action Ambient, Action Settings, Action Wisp, Action<int> Theme, string Notes, Func<List<(string Title, string Detail)>> Routines, Func<List<(string Title, string Detail)>> Did);
+sealed record PocketActions(Action Ambient, Action Settings, Action Wisp, Action<int> Theme, string Notes, Func<List<(string Title, string Detail)>> Routines, Func<List<(string Title, string Detail)>> Did, Func<string, Task<string>> Reply, Func<Task<string>> Learn);
 
 /// The pocket. Port of the Mac's StudioWorkspace (Studio.swift): pages in the middle, everything else one
 /// click away in the sidebar. Every theme shares the layout; only the paint differs.
@@ -28,6 +28,41 @@ sealed class NotesWindow : Window
     string argument = "";
     Guid? open;
     (Guid Id, string Text, FrameworkElement View)? drawn;
+    bool chatting;
+    readonly List<string> said = [];
+    Border? panelSide;
+
+    /// Wisp beside the page.
+    void Chat()
+    {
+        if (panelSide is not null) { root.Children.Remove(panelSide); panelSide = null; }
+        while (root.ColumnDefinitions.Count > 2) root.ColumnDefinitions.RemoveAt(2);
+        if (!chatting) return;
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
+        var inside = new Grid { RowSpacing = 8, Padding = new Thickness(12, 38, 12, 12) };
+        Rows(inside, Star, GridLength.Auto);
+        var words = Doodle.Text(said.Count == 0 ? "Ask me about your day, or tell me to add something." : string.Join("\n\n", said), 13);
+        words.TextWrapping = TextWrapping.Wrap;
+        words.IsTextSelectionEnabled = true;
+        var scroll = new ScrollViewer { Content = words };
+        var ask = new TextBox { PlaceholderText = "Ask Wisp", AcceptsReturn = false };
+        ask.KeyDown += async (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.Enter || ask.Text.Trim() is not { Length: > 0 } question) return;
+            e.Handled = true;
+            ask.Text = "";
+            said.Add("You: " + question);
+            words.Text = string.Join("\n\n", said) + "\n\nThinking…";
+            said.Add("Wisp: " + await actions.Reply(question));
+            words.Text = string.Join("\n\n", said);
+            Reload();
+        };
+        Put(inside, scroll, 0);
+        Put(inside, ask, 1);
+        panelSide = new Border { Child = inside, BorderBrush = Doodle.Soft, BorderThickness = new Thickness(0.5, 0, 0, 0) };
+        Grid.SetColumn(panelSide, 2);
+        root.Children.Add(panelSide);
+    }
 
     public NotesWindow(Store store, Vault vault, PocketActions actions)
     {
@@ -56,6 +91,7 @@ sealed class NotesWindow : Window
         editor = Editor();
         editor.Changed += Keep;
         drawn = null;
+        panelSide = null;
         root.Children.Clear();
         root.ColumnDefinitions.Clear();
         root.Background = Doodle.Background;
@@ -206,7 +242,8 @@ sealed class NotesWindow : Window
         }
 
         Header("Wisp");
-        Row("Ask Wisp", "\uE8BD", false, actions.Wisp);
+        Row("Ask Wisp", "\uE8BD", chatting, () => { chatting = !chatting; Chat(); Sidebar(); });
+        Row("Learn from my pages", "\uE8D4", false, async () => { var told = await actions.Learn(); Reload(); chatting = true; said.Add("Wisp: " + told); Chat(); });
         Row("About you", "\uE77B", At(PocketView.Kind, Kind.Memory.ToString()), () => Go(PocketView.Kind, Kind.Memory.ToString()));
         Row("Routines", "\uE823", At(PocketView.Routines), () => Go(PocketView.Routines), actions.Routines().Count);
         Row("What Wisp did", "\uE81C", At(PocketView.Did), () => Go(PocketView.Did));
