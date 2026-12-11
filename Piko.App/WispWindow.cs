@@ -120,7 +120,13 @@ sealed class WispWindow : Window, IConfirm
             ], this);
         var connectors = new Connectors(Http, name => Secrets.Read(name),
             url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }));
-        Tool[] tools = [screen!.Tool, .. connectors.Tools(), .. Memories.Tools(store), routines.Tool, knowledge.Tool, .. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
+        var tidy = Tidy.Tool(
+            [
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                Path.Combine(home, "Downloads"),
+            ], this, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Piko", "tidy-undo.json"));
+        Tool[] tools = [tidy, SplitScreen.Tool, screen!.Tool, .. connectors.Tools(), .. Memories.Tools(store), routines.Tool, knowledge.Tool, .. Tools.Pocket(store), Tools.OpenUrl(url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })), files.Tool, .. extra];
         var made = new Piko.Assistant.Agent(new ModelClient(Http, Chosen, Secrets.Read(Chosen.Secret)), Chosen.DefaultModel, tools, this,
             Piko.Assistant.Agent.SystemPrompt(DateTime.Now, System.Globalization.CultureInfo.CurrentUICulture.EnglishName) + Memories.Known(store));
         made.Status += s => status.Text = s;

@@ -107,6 +107,20 @@ public static class AgentUsage
         return new([.. replies.Values, .. other], limits, live.Values.OrderByDescending(l => l.Touched).ToList());
     }
 
+    /// What Claude Code's status line last reported.
+    public static List<AgentLimit> Claude(string file, DateTimeOffset now)
+    {
+        try
+        {
+            if (!File.Exists(file) || Parse(File.ReadAllText(file)) is not { } j) return [];
+            var rates = Get(j, "rate_limits");
+            var seen = new DateTimeOffset(File.GetLastWriteTimeUtc(file));
+            return new[] { ("five_hour", "Session · 5h"), ("seven_day", "Weekly") }
+                .Select(k => Limit("Claude", Get(rates, k.Item1), seen, now) is { } l ? l with { Window = k.Item2 } : null).OfType<AgentLimit>().ToList();
+        }
+        catch (IOException) { return []; }
+    }
+
     static AgentLimit? Limit(string agent, JsonElement? d, DateTimeOffset seen, DateTimeOffset now)
     {
         if ((Number(d, "used_percent") ?? Number(d, "used_percentage")) is not { } used) return null;

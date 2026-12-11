@@ -15,6 +15,8 @@ sealed class AppSettings
     /// Where coding agents may work. Empty until the person chooses.
     public string AgentFolder { get; set; } = "";
     public int Theme { get; set; }
+    /// 0 is off.
+    public int Sounds { get; set; }
     public List<string> Widgets { get; set; } = ["music", "tasks", "clock"];
     /// Addresses or programs for the Quick access widget.
     public List<string> Quick { get; set; } = [];
@@ -81,6 +83,12 @@ sealed class SettingsWindow : Window
         theme.SelectedIndex = Math.Clamp(app.Theme, 0, 2);
         theme.SelectionChanged += (_, _) => { app.Theme = Doodle.Theme = theme.SelectedIndex; app.Save(); };
         panel.Children.Add(theme);
+
+        var sounds = new ComboBox { Header = "Typing and click sounds", MinWidth = 200 };
+        foreach (var pack in Enum.GetValues<SoundPack>()) sounds.Items.Add(pack.ToString());
+        sounds.SelectedIndex = Math.Clamp(app.Sounds, 0, sounds.Items.Count - 1);
+        sounds.SelectionChanged += (_, _) => { app.Sounds = sounds.SelectedIndex; app.Save(); applied(); };
+        panel.Children.Add(sounds);
 
         Head("On screen");
         Switch("Wisp on the desktop", app.ShowPet, v => { app.ShowPet = v; app.Save(); applied(); });

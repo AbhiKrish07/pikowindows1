@@ -31,6 +31,13 @@ public static class ClaudeBridge
     {
         try
         {
+            if (kind == "statusline")
+            {
+                // The only place Claude Code tells anyone its limits.
+                Directory.CreateDirectory(folder);
+                Put(Path.Combine(folder, "claude-limits.json"), input);
+                return "Piko is watching";
+            }
             if (!Alive(folder)) return "";
             if (kind is "stop" or "waiting")
             {
@@ -116,6 +123,9 @@ public static class ClaudeBridge
             else hooks.Remove(name);
         }
         if (hooks.Count == 0) s.Remove("hooks");
+        // A status line the person set up themselves is left alone.
+        if (connect && s["statusLine"] is null) s["statusLine"] = new JsonObject { ["type"] = "command", ["command"] = $"\"{program}\" {Flag} statusline" };
+        else if (!connect && s["statusLine"]?.ToJsonString().Contains(Flag) == true) s.Remove("statusLine");
         return s;
     }
 

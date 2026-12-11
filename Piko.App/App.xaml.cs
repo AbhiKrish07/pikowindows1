@@ -35,6 +35,8 @@ public partial class App : Application
     ClipWatcher watcher = null!;
     PetWindow? pet;
     DesktopLyrics? desktop;
+    Sounds? sounds;
+    int soundsFor;
     SettingsWindow? preferences;
     DispatcherQueueTimer? agentTimer;
     int agentTicks;
@@ -289,7 +291,12 @@ public partial class App : Application
 
     IslandHost Host() => new(store, clips, watcher, ShowAmbient, () => ShowNotes(false), ShowSettings, () => ClaudeBridge.Connected(ClaudeSettings), ToggleClaude,
         () => Task.Run(() => AgentChanges.Scan(ClaudeProjects, DateTimeOffset.Now)),
-        () => Task.Run(() => AgentUsage.Scan(ClaudeProjects, CodexSessions, DateTimeOffset.UtcNow)), jobs, () => settings.AgentFolder, ChooseFolder, RunJob, browser.View,
+        () => Task.Run(() =>
+        {
+            var found = AgentUsage.Scan(ClaudeProjects, CodexSessions, DateTimeOffset.UtcNow);
+            found.Limits.InsertRange(0, AgentUsage.Claude(Path.Combine(HudFolder, "claude-limits.json"), DateTimeOffset.UtcNow));
+            return found;
+        }), jobs, () => settings.AgentFolder, ChooseFolder, RunJob, browser.View,
         () => settings.Widgets, () => settings.Quick, () => settings.City);
 
     string CodexSessions => Environment.GetEnvironmentVariable("PIKO_DATA_DIR") is { Length: > 0 } test
@@ -336,6 +343,12 @@ public partial class App : Application
         {
             pet?.Dispose();
             pet = null;
+        }
+        if (soundsFor != settings.Sounds)
+        {
+            sounds?.Dispose();
+            soundsFor = settings.Sounds;
+            sounds = soundsFor == 0 ? null : new Sounds((SoundPack)soundsFor);
         }
         if (ambientSettings.DesktopLyrics && desktop is null) desktop = new DesktopLyrics(DispatcherQueue.GetForCurrentThread(), media, ambientSettings);
         else if (!ambientSettings.DesktopLyrics)
@@ -561,6 +574,7 @@ public partial class App : Application
         preferences?.Close();
         pet?.Dispose();
         desktop?.Dispose();
+        sounds?.Dispose();
         sticky?.Close();
         island?.Close();
         wisp?.Close();

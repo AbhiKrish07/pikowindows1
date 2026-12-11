@@ -763,6 +763,36 @@ Test("pocket views", () =>
     Equal(1, PocketViews.Items(store, PocketView.Home, "", "lat", now).Count);
 });
 
+Test("tidy, split screen and Claude limits", () =>
+{
+    var root = Temp();
+    foreach (var name in new[] { "a.png", "b.png", "c.png", "x.pdf", "Invoice-1.txt", "Invoice-2.txt", "Invoice-3.txt", "invoice_4.txt" })
+    {
+        File.WriteAllText(Path.Combine(root, name), name);
+        File.SetLastWriteTimeUtc(Path.Combine(root, name), DateTime.UtcNow.AddHours(-1));
+    }
+    File.WriteAllText(Path.Combine(root, "fresh.png"), "just written");
+    var plan = Tidy.Plan(Tidy.Candidates(root, DateTime.UtcNow));
+    Equal(3, plan["Images"].Count);
+    Equal(4, plan["Invoice"].Count);
+    var log = Path.Combine(Temp(), "undo.json");
+    Equal(7, Tidy.Apply(plan, root, log));
+    True(File.Exists(Path.Combine(root, "x.pdf")));
+    Equal(7, Tidy.Undo(log));
+    True(File.Exists(Path.Combine(root, "a.png")) && !Directory.Exists(Path.Combine(root, "Images")));
+
+    var places = Layout.Split(3, "", 0, 0, 101, 50);
+    Equal((50, 25, 51, 25), places[2]);
+
+    var folder = Temp();
+    Equal("Piko is watching", ClaudeBridge.Hook("statusline", Encoding.UTF8.GetBytes("""{"rate_limits":{"five_hour":{"used_percentage":42}}}"""), folder));
+    Equal(42.0, AgentUsage.Claude(Path.Combine(folder, "claude-limits.json"), DateTimeOffset.UtcNow).Single().Used);
+    var mine = new JsonObject { ["statusLine"] = new JsonObject { ["command"] = "mine" } };
+    Equal("mine", ClaudeBridge.Edited(ClaudeBridge.Edited(mine, "p", true), "p", false)["statusLine"]!["command"]!.GetValue<string>());
+    True(ClaudeBridge.Edited([], "p", true)["statusLine"] is not null);
+    True(ClaudeBridge.Edited(ClaudeBridge.Edited([], "p", true), "p", false)["statusLine"] is null);
+});
+
 // Writes a Mac-fixture copy back out after Windows-side work, for tools/mac-compat "verify".
 if (args is ["roundtrip", var outDir])
 {
