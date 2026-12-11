@@ -46,7 +46,7 @@ sealed class Screen
     }
 
     public Tool Tool => new("screen",
-        "The window the user was last using. action: look (numbered list of its controls), point (number: draws a ring around it; value can be ring, box, underline or arrow), draw (spot = x,y or x,y,width,height as percentages of the screen; value = shape), walk (title, steps: one a line, "what to do | control name or x,y"; marks each on screen and moves on when the user clicks it), click (number, name exactly as listed), type (value: text typed where the cursor is; Enter is never pressed). Look before the others.",
+        "The window the user was last using. action: look (numbered list of its controls), point (number: draws a ring around it; value can be ring, box, underline or arrow), draw (spot = x,y or x,y,width,height as percentages of the screen; value = shape), walk (title, steps: one a line, like: what to do | control name or x,y; marks each on screen and moves on when the user clicks it), click (number, name exactly as listed), type (value: text typed where the cursor is; Enter is never pressed). Look before the others.",
         Piko.Assistant.Tool.Strings(["action"], "action", "number", "name", "value", "spot", "title", "steps"), Run);
 
     async Task<ToolResult> Run(JsonObject input, CancellationToken stop)
