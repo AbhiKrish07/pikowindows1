@@ -37,3 +37,6 @@ multiple monitors, lyric translation, mic recording in calls and a welcome scree
 
 A release is made only when a `v*` tag is pushed. The installer is unsigned.
 
+
+## Beta status
+Builds, passes its tests and smoke run on Windows CI, but has not been used by hand on a real PC. See BETA.md for install and what to test, and MAC_DIFFERENCES.md for what differs from the Mac app.

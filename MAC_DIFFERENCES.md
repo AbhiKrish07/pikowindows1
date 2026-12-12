@@ -28,3 +28,14 @@ The visual side is not a pixel comparison: the Mac preview images are older than
 - Holding Ctrl+Alt to talk, hands-free "Hey Wisp" and offers on copied text are off until switched on in Settings
   (on many keyboards Ctrl+Alt types extra characters, and the other two listen or watch).
 - Dictation is Ctrl+Alt+D held; circle to ask is Ctrl+Alt+C.
+
+## Windows-only extras (not in the Mac app)
+
+Inspired by the look of Windows customisation apps; no code or artwork taken. All off by default, under Settings → Desktop.
+
+- Frosted to-do, music and clock cards on the desktop, draggable, kept under other windows.
+- A slim dock on the right edge: Start, pinned and open apps, the song, sound, time. Windows' own taskbar is untouched.
+- A live wallpaper from a video you choose, behind the icons; it pauses while something is full screen.
+- The closed notch shows the song title and artist while music plays.
+
+Not checked by hand: the glass blur (looked solid on the build machine), Windows 10, memory use with a video wallpaper.
